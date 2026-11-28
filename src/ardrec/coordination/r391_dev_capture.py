@@ -89,68 +89,7 @@ def template_literal(raw, pin):
 
 # Fixed code injected into the guest only. It never accepts a command, path or
 # target from outside the fixed producer. The host validates its source first.
-GUEST_HOOKS = r'''
-_R391_ROOT = Path('/var/lib/ardrec/r391-session')
-_R391_CONFIG = {'ssh':'/etc/ssh/sshd_config','ftp':'/etc/vsftpd.conf','smb':'/etc/samba/smb.conf'}
-_R391_BEFORE = None
-_R391_CONFIG_BYTES = None
-_R391_CAPTURE = None
-
-def r391_bytes(path):
-    with Path(path).open('rb') as handle:
-        raw = handle.read(65537)
-    need(0 < len(raw) <= 65536, 'R391_GUEST_SUPPORT_SIZE')
-    return raw
-
-def r391_sha(raw):
-    return hashlib.sha256(raw).hexdigest()
-
-def r391_json(doc):
-    return json.dumps(doc, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode('ascii')
-
-def r391_write(name, raw):
-    need(name in ('identity-before.json','parameters.json','identity-after.json','effective-config.bin','fixture-read.bin'), 'R391_GUEST_ROLE')
-    with (_R391_ROOT/name).open('xb') as handle:
-        handle.write(raw); handle.flush(); os.fsync(handle.fileno())
-
-def r391_identity(phase):
-    host = Path('/etc/hostname').read_text(encoding='ascii').strip()
-    need(socket.gethostname() == host, 'R391_EFFECTIVE_HOSTNAME_DRIFT')
-    observed = {'machine_id_sha256': r391_sha(Path('/etc/machine-id').read_text(encoding='ascii').strip().encode('ascii')),
-        'hostname_sha256':r391_sha(host.encode('ascii')),
-        'stored_configuration_sha256':r391_sha(r391_bytes(_R391_CONFIG[PROTO]))}
-    need(observed == _R391_EXPECTED, 'R391_EFFECTIVE_IDENTITY_DRIFT')
-    boot = r391_sha(Path('/proc/sys/kernel/random/boot_id').read_text(encoding='ascii').strip().encode('ascii'))
-    return dict(_R391_BINDING, schema='ARDREC-R389-DEV-SESSION-v1-identity', phase=phase,
-                observed_identity=observed, boot_id_sha256=boot)
-
-def r391_before():
-    global _R391_BEFORE
-    need(PROTO == _R391_BINDING['protocol'] and not _R391_ROOT.exists(), 'R391_GUEST_SCOPE')
-    _R391_ROOT.mkdir(mode=0o700, parents=True, exist_ok=False)
-    _R391_BEFORE = r391_identity('BEFORE')
-    r391_write('identity-before.json', r391_json(_R391_BEFORE))
-
-def r391_config(conf):
-    global _R391_CONFIG_BYTES
-    need(_R391_BEFORE is not None and _R391_CONFIG_BYTES is None, 'R391_GUEST_CAPTURE_ORDER')
-    _R391_CONFIG_BYTES = r391_bytes(conf)
-
-def r391_after(conf, downloaded):
-    global _R391_CAPTURE
-    need(_R391_BEFORE is not None and _R391_CONFIG_BYTES is not None, 'R391_GUEST_CAPTURE_ORDER')
-    actual = r391_bytes(downloaded)
-    need(actual == _R391_RESOURCE.encode('ascii'), 'R391_GUEST_FIXTURE_DRIFT')
-    need(r391_bytes(conf) == _R391_CONFIG_BYTES, 'R391_GUEST_CONFIG_DRIFT')
-    after = r391_identity('AFTER')
-    need(after['boot_id_sha256'] == _R391_BEFORE['boot_id_sha256'], 'R391_GUEST_BOOT_DRIFT')
-    params = dict(_R391_BINDING, schema='ARDREC-R389-DEV-SESSION-v1-parameters', mode='READ_ONLY_FIXTURE', peer_scope='LOOPBACK',
-                  effective_config_sha256=r391_sha(_R391_CONFIG_BYTES), resource_sha256=r391_sha(actual), boot_id_sha256=after['boot_id_sha256'])
-    for name, raw in (('effective-config.bin',_R391_CONFIG_BYTES),('fixture-read.bin',actual),
-                      ('parameters.json',r391_json(params)),('identity-after.json',r391_json(after))):
-        r391_write(name,raw)
-    _R391_CAPTURE = dict(_R391_BINDING, resource_sha256=r391_sha(actual), boot_id_sha256=after['boot_id_sha256'])
-'''
+GUEST_HOOKS = "\n# Hook dependencies are explicit and do not depend on the historical producer.\nimport hashlib as _r391_hashlib\nimport json as _r391_json\nimport os as _r391_os\nimport socket as _r391_socket\nfrom pathlib import Path as _r391_Path\n\ndef _r391_need(ok, reason):\n    if not ok:\n        raise RuntimeError(reason)\n\n_R391_ROOT = _r391_Path('/var/lib/ardrec/r391-session')\n_R391_CONFIG = {'ssh':'/etc/ssh/sshd_config','ftp':'/etc/vsftpd.conf','smb':'/etc/samba/smb.conf'}\n_R391_BEFORE = None\n_R391_CONFIG_BYTES = None\n_R391_CAPTURE = None\n\ndef r391_bytes(path):\n    with _r391_Path(path).open('rb') as handle:\n        raw = handle.read(65537)\n    _r391_need(0 < len(raw) <= 65536, 'R391_GUEST_SUPPORT_SIZE')\n    return raw\n\ndef r391_sha(raw):\n    return _r391_hashlib.sha256(raw).hexdigest()\n\ndef r391_json(doc):\n    return _r391_json.dumps(doc, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode('ascii')\n\ndef r391_write(name, raw):\n    _r391_need(name in ('identity-before.json','parameters.json','identity-after.json','effective-config.bin','fixture-read.bin'), 'R391_GUEST_ROLE')\n    with (_R391_ROOT/name).open('xb') as handle:\n        handle.write(raw); handle.flush(); _r391_os.fsync(handle.fileno())\n\ndef r391_identity(phase):\n    host = _r391_Path('/etc/hostname').read_text(encoding='ascii').strip()\n    _r391_need(_r391_socket.gethostname() == host, 'R391_EFFECTIVE_HOSTNAME_DRIFT')\n    observed = {'machine_id_sha256': r391_sha(_r391_Path('/etc/machine-id').read_text(encoding='ascii').strip().encode('ascii')),\n        'hostname_sha256':r391_sha(host.encode('ascii')),\n        'stored_configuration_sha256':r391_sha(r391_bytes(_R391_CONFIG[PROTO]))}\n    _r391_need(observed == _R391_EXPECTED, 'R391_EFFECTIVE_IDENTITY_DRIFT')\n    boot = r391_sha(_r391_Path('/proc/sys/kernel/random/boot_id').read_text(encoding='ascii').strip().encode('ascii'))\n    return dict(_R391_BINDING, schema='ARDREC-R389-DEV-SESSION-v1-identity', phase=phase,\n                observed_identity=observed, boot_id_sha256=boot)\n\ndef r391_before():\n    global _R391_BEFORE\n    _r391_need(PROTO == _R391_BINDING['protocol'] and not _R391_ROOT.exists(), 'R391_GUEST_SCOPE')\n    _R391_ROOT.mkdir(mode=0o700, parents=True, exist_ok=False)\n    _R391_BEFORE = r391_identity('BEFORE')\n    r391_write('identity-before.json', r391_json(_R391_BEFORE))\n\ndef r391_config(conf):\n    global _R391_CONFIG_BYTES\n    _r391_need(_R391_BEFORE is not None and _R391_CONFIG_BYTES is None, 'R391_GUEST_CAPTURE_ORDER')\n    _R391_CONFIG_BYTES = r391_bytes(conf)\n\ndef r391_after(conf, downloaded):\n    global _R391_CAPTURE\n    _r391_need(_R391_BEFORE is not None and _R391_CONFIG_BYTES is not None, 'R391_GUEST_CAPTURE_ORDER')\n    actual = r391_bytes(downloaded)\n    _r391_need(actual == _R391_RESOURCE.encode('ascii'), 'R391_GUEST_FIXTURE_DRIFT')\n    _r391_need(r391_bytes(conf) == _R391_CONFIG_BYTES, 'R391_GUEST_CONFIG_DRIFT')\n    after = r391_identity('AFTER')\n    _r391_need(after['boot_id_sha256'] == _R391_BEFORE['boot_id_sha256'], 'R391_GUEST_BOOT_DRIFT')\n    params = dict(_R391_BINDING, schema='ARDREC-R389-DEV-SESSION-v1-parameters', mode='READ_ONLY_FIXTURE', peer_scope='LOOPBACK',\n                  effective_config_sha256=r391_sha(_R391_CONFIG_BYTES), resource_sha256=r391_sha(actual), boot_id_sha256=after['boot_id_sha256'])\n    for name, raw in (('effective-config.bin',_R391_CONFIG_BYTES),('fixture-read.bin',actual),\n                      ('parameters.json',r391_json(params)),('identity-after.json',r391_json(after))):\n        r391_write(name,raw)\n    _R391_CAPTURE = dict(_R391_BINDING, resource_sha256=r391_sha(actual), boot_id_sha256=after['boot_id_sha256'])\n"
 
 
 def build_guest(template, proto, row, plan):
