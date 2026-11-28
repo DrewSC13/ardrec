@@ -296,6 +296,10 @@ def render(report):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ['rust-benign']:
+        from ardrec.coordination.r385_rust_benign import main as rust_main
+        return rust_main(argv[1:])
     parser = argparse.ArgumentParser(description='ARDREC R384 / native DEV cycle (no operational dispatch)')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--run-local-benign', action='store_true')
