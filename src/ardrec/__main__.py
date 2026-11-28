@@ -58,6 +58,7 @@ Uso: python -m ardrec [comando] [opciones]
 COMANDOS:
   arquitectura  Modelo monousuario declarado (solo lectura)
   live       Observabilidad fisica de solo lectura
+  dev        Ciclo nativo DEV y recuperacion (sin despacho)
   caso       Archivo y reproduccion documental
   familias   Evaluacion offline de familias DEV
   estudio    Consulta y analisis experimental exploratorio
@@ -70,6 +71,7 @@ SESION DEV:
 AYUDA:
   python -m ardrec arquitectura --help
   python -m ardrec live --help
+  python -m ardrec dev --help
   python -m ardrec caso --help
   python -m ardrec familias --help
   python -m ardrec estudio --help
@@ -84,6 +86,9 @@ ALCANCE:
         return 0
     if argv and argv[0] == 'arquitectura':
         return architecture_main(argv[1:])
+    if argv and argv[0] == 'dev':
+        from ardrec.coordination.r384_dev_cycle import main as dev_main
+        return dev_main(argv[1:])
     if argv and argv[0] == 'familias':
         from ardrec.coordination.family_cli import main as family_main
         return family_main(argv[1:])
