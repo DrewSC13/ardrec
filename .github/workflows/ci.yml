@@ -172,6 +172,21 @@ jobs:
           print('R383_REGRESSION=7/7')
           PYR383
 
+      - name: R384 native DEV cycle / Ciclo nativo DEV
+        run: |
+          PYTHONPATH=src python3 -B - <<'PYR384'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_r384_dev_cycle.py')
+          if loader.errors or suite.countTestCases() != 10:
+              raise SystemExit('R384_DISCOVERY_INVALID')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 10):
+              raise SystemExit('R384_REGRESSION_FAILED')
+          print('R384_REGRESSION=10/10')
+          PYR384
+
       - name: R215 prospective research review
         run: |
           PYTHONPATH=src python3 -B - <<'PYR215'
