@@ -217,6 +217,21 @@ jobs:
           print('R386_REGRESSION=10/10')
           PYR386
 
+      - name: R387 stored DEV identity / Identidad DEV almacenada
+        run: |
+          PYTHONPATH=src python3 -B - <<'PYR387'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_r387_identity.py')
+          if loader.errors or suite.countTestCases() != 12:
+              raise SystemExit('R387_DISCOVERY_INVALID')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 12):
+              raise SystemExit('R387_REGRESSION_FAILED')
+          print('R387_REGRESSION=12/12')
+          PYR387
+
       - name: R215 prospective research review
         run: |
           PYTHONPATH=src python3 -B - <<'PYR215'

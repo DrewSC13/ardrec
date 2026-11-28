@@ -1,0 +1,5 @@
+# R387 — Identidad DEV almacenada / Stored DEV identity
+
+La adquisición offline compara seis discos DEV individualizados y las tres capas funcionales aprobadas de R381. Los pins históricos y el manifiesto R382 se fijan externamente. El productor verifica cadenas QCOW2, identidad almacenada y configuración persistente, guarda capturas privadas y permite replay sin volver a abrir las imágenes. A1 conserva la guarda operacional FALSO. No acredita identidad efectiva de servicio, parámetros de sesión futura, línea base definitiva, A6, Rf, A9 ni autorización P8. No arranca sistemas invitados de laboratorio ni reejecuta protocolos; guestfish usa su propio appliance de lectura.
+
+Offline acquisition compares six individualized DEV disks and the three successful R381 functional overlays. External pins, QCOW2 chains, stored identities and persistent configuration are checked. Private captures support replay without reopening images. A1 remains false for operational dispatch. No live service identity, baseline, operational A6, Rf, A9 or P8 authorization is established. The read-only guestfish appliance is not a laboratory guest boot.

@@ -297,6 +297,9 @@ def render(report):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ['characterize-stored']:
+        from ardrec.coordination.r387_identity import main as identity_main
+        return identity_main(argv[1:])
     if argv[:1] == ['review-supports']:
         from ardrec.coordination.r386_support_admission import main as support_main
         return support_main(argv[1:])
