@@ -202,6 +202,21 @@ jobs:
           print('R385_REGRESSION=10/10')
           PYR385
 
+      - name: R386 retained local support admission / Soportes locales retenidos
+        run: |
+          PYTHONPATH=src python3 -B - <<'PYR386'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_r386_support_admission.py')
+          if loader.errors or suite.countTestCases() != 10:
+              raise SystemExit('R386_DISCOVERY_INVALID')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 10):
+              raise SystemExit('R386_REGRESSION_FAILED')
+          print('R386_REGRESSION=10/10')
+          PYR386
+
       - name: R215 prospective research review
         run: |
           PYTHONPATH=src python3 -B - <<'PYR215'
