@@ -187,6 +187,21 @@ jobs:
           print('R384_REGRESSION=10/10')
           PYR384
 
+      - name: R385 Rust benign journal guards / Guardas diario benigno Rust
+        run: |
+          PYTHONPATH=src python3 -B - <<'PYR385'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_r385_rust_benign.py')
+          if loader.errors or suite.countTestCases() != 10:
+              raise SystemExit('R385_DISCOVERY_INVALID')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 10):
+              raise SystemExit('R385_REGRESSION_FAILED')
+          print('R385_REGRESSION=10/10')
+          PYR385
+
       - name: R215 prospective research review
         run: |
           PYTHONPATH=src python3 -B - <<'PYR215'
@@ -1650,6 +1665,11 @@ jobs:
 
       - name: Probar transporte Python-Rust / Test Python-Rust transport
         run: python3 scripts/verificar_transporte.py
+
+      - name: R385 native Rust benign journal / Diario benigno Rust nativo
+        run: |
+          CARGO_TARGET_DIR=target cargo build --locked --offline -p ardrec-executor --example r385_benign_supervisor
+          PYTHONPATH=src python3 -B lab/tests/test_r385_rust_benign.py --native-probe target/debug/examples/r385_benign_supervisor
 
       - name: Contrastar protocolo Python-Rust / Compare Python-Rust protocol
         run: python3 scripts/verificar_protocolo.py
