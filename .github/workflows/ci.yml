@@ -232,6 +232,21 @@ jobs:
           print('R387_REGRESSION=12/12')
           PYR387
 
+      - name: R389 prospective DEV session binding / Vinculacion prospectiva DEV
+        run: |
+          PYTHONPATH=src python3 -B - <<'PYR389'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_r389_session_binding.py')
+          if loader.errors or suite.countTestCases() != 19:
+              raise SystemExit('R389_DISCOVERY_INVALID')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 19):
+              raise SystemExit('R389_REGRESSION_FAILED')
+          print('R389_REGRESSION=19/19')
+          PYR389
+
       - name: R388 integrated DEV observability / Observabilidad DEV integrada
         run: |
           PYTHONPATH=src python3 -B - <<'PYR388'
