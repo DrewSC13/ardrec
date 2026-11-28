@@ -297,6 +297,9 @@ def render(report):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ['observability']:
+        from ardrec.coordination.r388_dev_view import main as observability_main
+        return observability_main(argv[1:])
     if argv[:1] == ['characterize-stored']:
         from ardrec.coordination.r387_identity import main as identity_main
         return identity_main(argv[1:])

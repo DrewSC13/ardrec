@@ -232,6 +232,21 @@ jobs:
           print('R387_REGRESSION=12/12')
           PYR387
 
+      - name: R388 integrated DEV observability / Observabilidad DEV integrada
+        run: |
+          PYTHONPATH=src python3 -B - <<'PYR388'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_r388_dev_view.py')
+          if loader.errors or suite.countTestCases() != 28:
+              raise SystemExit('R388_DISCOVERY_INVALID')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 28):
+              raise SystemExit('R388_REGRESSION_FAILED')
+          print('R388_REGRESSION=28/28')
+          PYR388
+
       - name: R215 prospective research review
         run: |
           PYTHONPATH=src python3 -B - <<'PYR215'
