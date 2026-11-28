@@ -297,6 +297,9 @@ def render(report):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ['prospective-capture']:
+        from ardrec.coordination.r391_dev_capture import main as capture_main
+        return capture_main(argv[1:])
     if argv[:1] == ['model-campaign']:
         from ardrec.coordination.r390_model_campaign import main as model_campaign_main
         return model_campaign_main(argv[1:])
