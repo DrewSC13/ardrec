@@ -1,0 +1,5 @@
+# R383 — Revisión nativa de recibos DEV / Native DEV receipt review
+
+R382 consolida tres perfiles positivos de lectura autenticada. R383 consume el esquema R382 real, vincula cada recibo al informe original y verifica el hash del fixture declarado. Reutiliza `preview_stop` y `verify_stop` de A8, sin aplicar una transición. No sustituye los contratos R260/R261, ni genera casos, intentos, autoridad, clasificación A6, Rf o publicación A9. Los archivos de descarga fueron eliminados durante la limpieza: se revisa su digest registrado, no sus bytes. Las imágenes se vinculan por los hashes ya comprobados en R382; no se vuelven a hashear en R383. Ninguna ejecución física nueva. P7 no congelado; P8 NO-GO.
+
+R383 verifies original DEV report and receipt bindings and replays the native conservative A8 decision. It neither dispatches nor claims full A1–A10 integration, independent raw-content verification, family coverage or experimental admission. Private data and absolute local paths do not belong in tracked files.

@@ -157,6 +157,21 @@ jobs:
           print("OPERATIONAL_ACTIVATION=NO")
           PYR239
 
+      - name: R383 native DEV receipt replay / Reproduccion nativa DEV
+        run: |
+          PYTHONPATH=src python3 -B - <<'PYR383'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('tests', pattern='test_r383_dev_profile_replay.py')
+          if loader.errors or suite.countTestCases() != 7:
+              raise SystemExit('R383_DISCOVERY_INVALID')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 7):
+              raise SystemExit('R383_REGRESSION_FAILED')
+          print('R383_REGRESSION=7/7')
+          PYR383
+
       - name: R215 prospective research review
         run: |
           PYTHONPATH=src python3 -B - <<'PYR215'
