@@ -43,6 +43,17 @@ jobs:
 
       - name: Verificar empaquetado / Verify packaging
         run: python scripts/verificar_ci.py python
+      - name: R189-F1 single-operator profile / Perfil monousuario
+        run: |
+          PYTHONPATH=src python3 -B - <<'PYR189F1'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_p14_r189_f1_single_operator_profile.py')
+          if loader.errors or suite.countTestCases()!=44: raise SystemExit('R189_F1_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.expectedFailures or result.unexpectedSuccesses or result.testsRun!=44: raise SystemExit('R189_F1_REGRESSION_FAILED')
+          print('R189_F1_PROFILE=PASS_44; P8=NO-GO')
+          PYR189F1
       - name: Descubrir y ejecutar R50-A R51 / Discover and run R50-A R51
         run: |
           PYTHONPATH=src python3 -B - <<'PY'
