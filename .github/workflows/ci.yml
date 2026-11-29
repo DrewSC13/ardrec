@@ -150,6 +150,18 @@ jobs:
           print('R444_DOCUMENTARY_HISTORY=PASS_8; P8=NO-GO')
           PYTEST
 
+      - name: R445 native documentary history CLI / Exportacion historial
+        run: |
+          PYTHONPATH=src:lab/tests ARDREC_TEST_NATIVE=1 python3 -B - <<'PYTEST'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_documentary_history_cli.py')
+          if loader.errors or suite.countTestCases()!=8: raise SystemExit('R445_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.expectedFailures or result.unexpectedSuccesses or result.testsRun!=8: raise SystemExit('R445_TESTS')
+          print('R445_DOCUMENTARY_HISTORY_CLI=PASS_8; P8=NO-GO')
+          PYTEST
+
       - name: R239 prospective signed scope and regression
         run: |
           PYTHONPATH=src python3 -B - <<'PYR239'
