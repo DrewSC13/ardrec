@@ -13,7 +13,7 @@ from ardrec.experiments import r416_documentary_dashboard as dashboard
 SCHEMA = 'ARDREC-R421-DOCUMENTARY-RECONCILIATION-v1'
 
 
-def load(root, manifest_pin, transaction_pin, directory, session_pin):
+def load_bundle(root, manifest_pin, transaction_pin, directory, session_pin):
     readiness = ready.load(root, manifest_pin, transaction_pin)
     index = inv.index_only(root, manifest_pin)
     tx = inv.pinned_doc(root, 'transaction.json', index, transaction_pin)
@@ -28,8 +28,12 @@ def load(root, manifest_pin, transaction_pin, directory, session_pin):
     with durable.Session(directory, material, material['sha256'],
                          excluded=None, read_only=True) as store:
         session = store.status(session_pin)
-    return reconcile(readiness, readiness['sha256'], material, session,
-                     session_pin, excluded)
+    return readiness, reconcile(readiness, readiness['sha256'], material, session,
+                                session_pin, excluded)
+
+
+def load(root, manifest_pin, transaction_pin, directory, session_pin):
+    return load_bundle(root, manifest_pin, transaction_pin, directory, session_pin)[1]
 
 
 def reconcile(readiness, readiness_pin, material, session, session_pin, excluded):
