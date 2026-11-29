@@ -41,14 +41,17 @@ def private_file(p):
 
 
 class Session:
-    def __init__(self, directory, material, material_pin, *, create=False, math=None, excluded=()):
+    def __init__(self, directory, material, material_pin, *, create=False, math=None, excluded=(), read_only=False):
+        need(type(read_only) is bool and not (read_only and create)
+             and (excluded is not None or read_only), 'READ_ONLY_SESSION')
+        self.read_only = read_only
         self.directory = private_dir(directory)
         self.path = self.directory / 'session.sqlite3'
         risk.verify_seal(material, material_pin)
         self.material = decode(risk.canonical(material))
         self.material_pin = material_pin
         self.math = math
-        self.excluded = frozenset(excluded) | {r['main_file_sha256'] for r in material['records']}
+        self.excluded = frozenset(() if excluded is None else excluded) | {r['main_file_sha256'] for r in material['records']}
         for h in self.excluded:
             risk.pin(h)
         if create:
@@ -59,11 +62,15 @@ class Session:
             p = Path(str(self.path)+suffix)
             if p.exists() or p.is_symlink():
                 private_file(p)
-        self.db = sqlite3.connect(self.path, isolation_level=None, timeout=5)
+        source = self.path.as_uri() + '?mode=ro' if read_only else self.path
+        self.db = sqlite3.connect(source, uri=read_only, isolation_level=None, timeout=5)
         try:
             self.db.execute('PRAGMA trusted_schema=OFF')
             self.db.execute('PRAGMA foreign_keys=ON')
-            self.db.execute('PRAGMA synchronous=FULL')
+            if read_only:
+                self.db.execute('PRAGMA query_only=ON')
+            else:
+                self.db.execute('PRAGMA synchronous=FULL')
             need(self.db.execute('PRAGMA journal_mode').fetchone()[0]=='delete', 'JOURNAL_MODE')
             if create:
                 with self.transaction():
@@ -74,6 +81,15 @@ class Session:
                     report = self.calculate([])
                     self.insert(0, None, [], report)
             with self.transaction():
+                if excluded is None:
+                    stored = self.db.execute('SELECT exclusions FROM meta WHERE id=1').fetchone()
+                    need(stored is not None, 'SESSION_CONTEXT_CHANGED')
+                    values = decode(stored[0])
+                    need(type(values) is list and all(type(h) is str for h in values), 'SESSION_EXCLUSIONS')
+                    for h in values:
+                        risk.pin(h)
+                    need(values == sorted(set(values)) and self.excluded <= set(values), 'SESSION_EXCLUSIONS')
+                    self.excluded = frozenset(values)
                 self.replay()
         except BaseException:
             self.db.close()
@@ -87,7 +103,7 @@ class Session:
 
     @contextmanager
     def transaction(self):
-        self.db.execute('BEGIN IMMEDIATE')
+        self.db.execute('BEGIN' if self.read_only else 'BEGIN IMMEDIATE')
         try:
             yield
             self.db.commit()
@@ -157,6 +173,7 @@ class Session:
 
     def append(self, expected, reviews, supports):
         """Append only explicitly reviewed assertions; all writes roll back on error."""
+        need(not self.read_only, 'READ_ONLY_SESSION')
         risk.pin(expected)
         need(type(reviews) is list and 1<=len(reviews)<=2048 and len(risk.canonical(reviews))<=MAX_REVIEW_BYTES,'NEW_REVIEW_DOMAIN')
         need(type(supports) is dict,'SUPPORT_MAP')
