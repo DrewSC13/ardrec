@@ -66,6 +66,7 @@ COMANDOS:
   reconciliacion Reproduccion documental integrada (solo lectura)
   documental Ciclo documental integrado y exportacion privada
   documental-sucesion Sucesion prospectiva de linea base documental
+  documental-lote Importacion prospectiva de valoraciones por lotes
 
 SESION DEV:
   --durable-dev-root   Almacen durable de desarrollo
@@ -83,6 +84,7 @@ AYUDA:
   python -m ardrec reconciliacion --help
   python -m ardrec documental --help
   python -m ardrec documental-sucesion --help
+  python -m ardrec documental-lote --help
   python -m ardrec --durable-dev-root RUTA --help
 
 ALCANCE:
@@ -100,6 +102,9 @@ ALCANCE:
     if argv and argv[0] == 'familias':
         from ardrec.coordination.family_cli import main as family_main
         return family_main(argv[1:])
+    if argv and argv[0] == 'documental-lote':
+        from ardrec.experiments.documentary_batch import main as batch_main
+        return batch_main(argv[1:])
     if argv and argv[0] == 'documental-sucesion':
         from ardrec.experiments.documentary_successor import main as successor_main
         return successor_main(argv[1:])

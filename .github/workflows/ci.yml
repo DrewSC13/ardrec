@@ -66,6 +66,18 @@ jobs:
       - name: R420-R423 native documentary integration / Integracion documental nativa
         run: PYTHONPATH=src:lab/tests ARDREC_TEST_NATIVE=1 python3 -B scripts/verificar_regresiones_r420_r423.py
 
+      - name: R424 native documentary batch / Valoraciones documentales por lote
+        run: |
+          PYTHONPATH=src:lab/tests ARDREC_TEST_NATIVE=1 python3 -B - <<'PYTEST'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_documentary_batch.py')
+          if loader.errors or suite.countTestCases()!=10: raise SystemExit('R424_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.expectedFailures or result.unexpectedSuccesses or result.testsRun!=10: raise SystemExit('R424_TESTS')
+          print('R424_NATIVE_BATCH=PASS_10')
+          PYTEST
+
       - name: R239 prospective signed scope and regression
         run: |
           PYTHONPATH=src python3 -B - <<'PYR239'
