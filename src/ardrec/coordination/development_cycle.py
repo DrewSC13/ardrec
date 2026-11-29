@@ -128,7 +128,7 @@ def build_development_cycle(scenario: dict[str,Any], *, journal_root: Path | Non
     return doc
 
 
-def verify_development_cycle(doc: dict[str, Any]) -> bool:
+def verify_development_cycle(doc: dict[str, Any], *, scenario: dict[str, Any] | None = None) -> bool:
     if type(doc) is not dict or type(doc.get('sha256')) is not str:
         raise CycleError('report_invalid')
     if digest({k:v for k,v in doc.items() if k!='sha256'})!=doc['sha256']:
@@ -148,4 +148,11 @@ def verify_development_cycle(doc: dict[str, Any]) -> bool:
         raise CycleError('stages_not_complete')
     if len(doc['r26_units'])!=3 or len(set(x['service_id'] for x in doc['r26_units']))!=3:
         raise CycleError('units_invalid')
+    # Optional source replay is strictly preview-only and never starts a process.
+    if scenario is not None:
+        if doc.get('source_kind') != 'SYNTHETIC_FIXTURE_ONLY' or 'a6_import' in doc:
+            raise CycleError('source_replay_preview_only')
+        expected = build_development_cycle(scenario)
+        if doc != expected:
+            raise CycleError('source_replay_mismatch')
     return True

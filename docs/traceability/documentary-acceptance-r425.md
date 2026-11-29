@@ -1,0 +1,3 @@
+# R425 — Aceptación documental de tamaño completo / full-size documentary acceptance
+
+Las pruebas usan exclusivamente fixtures sintéticos en directorios temporales. No se utilizan ni se modifican expedientes privados de investigación. Se comprueban 54 unidades, 108 entradas de valoración, cálculo racional exacto, sucesión del material, exclusión de soportes previos, persistencia y recuperación de la sesión documental y exportación reproducible. Los resultados numéricos de fixtures no son observaciones reales ni resultados de tesis. A6 sigue ND, A9 NOT_PUBLISHED y P8 NO-GO. La aceptación no acredita cierre integral A1–A10, ni autoridad de ejecución ni congelamiento de P7.

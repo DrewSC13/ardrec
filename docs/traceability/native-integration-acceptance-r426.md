@@ -1,0 +1,5 @@
+# R426 — Reproducción nativa DEV y aceptación / Native DEV source replay
+
+`verify_development_cycle(doc, scenario=fixture)` reconstruye exclusivamente el recorrido sintético sin ejecución local; una huella autoconsistente no basta. El parámetro opcional conserva la compatibilidad del verificador histórico, que no certifica procedencia. La ruta con ejecución local o importación documental no es admitida por este modo. No hay despacho ni nuevas capacidades.
+
+Las pruebas invocan el selector y el coordinador existentes por R28, y el almacén estructural por R69/R70 en un directorio temporal separado. Comprueban selección efectiva nula, ausencia de intentos, rechazo de un informe re-sellado que difiere de la fuente, recuperación, CAS del HEAD y no duplicación de eventos. La generación estructural DEV no se vincula a la sesión R415 ni acredita una publicación experimental A9. Los 54 casos sintéticos R425 no son datos experimentales. P8 NO-GO; P7 no congelado. No se afirma cierre operacional A1–A10.
