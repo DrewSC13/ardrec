@@ -1,6 +1,8 @@
 """R437 native SQLite snapshot and restore, synthetic fixtures only."""
 from pathlib import Path
 import tempfile
+import os
+import stat
 import unittest
 from ardrec.experiments import documentary_backup as backup
 from ardrec.experiments import r415_documentary_session as durable
@@ -34,6 +36,26 @@ class BackupTests(unittest.TestCase):
         with durable.Session(restored,self.material,self.pin,excluded=self.excluded,read_only=True) as s:
             self.assertEqual(s.status(self.head),self.state)
         self.assertEqual((self.source/'session.sqlite3').read_bytes(),original)
+
+    def test_private_receipts_under_permissive_umask(self):
+        previous = os.umask(0o022)
+        try:
+            receipt = self.create()
+            restored = self.root/'restored'
+            result = backup.restore(self.dest, self.material, self.pin, self.head,
+                                    receipt['sha256'], restored, excluded=self.excluded)
+            for directory in (self.dest, restored):
+                self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
+                for name in ('session.sqlite3', 'receipt.json'):
+                    self.assertEqual(stat.S_IMODE((directory/name).stat().st_mode), 0o600)
+            self.assertEqual(backup.verify(restored, self.material, self.pin, self.head,
+                                           result['sha256'], excluded=self.excluded), result)
+            (restored/'receipt.json').chmod(0o644)
+            with self.assertRaisesRegex(ValueError, 'SOURCE_FILE_NOT_PRIVATE'):
+                backup.verify(restored, self.material, self.pin, self.head,
+                              result['sha256'], excluded=self.excluded)
+        finally:
+            os.umask(previous)
 
     def test_stale_pin(self):
         with durable.Session(self.source,self.material,self.pin,excluded=self.excluded,read_only=True) as s:

@@ -4,7 +4,6 @@ import os
 import sqlite3
 from ardrec.experiments import r406_admin_inventory as inv
 from ardrec.experiments import r415_documentary_session as durable
-from ardrec.coordination.r384_dev_cycle import write_new
 
 SCHEMA = 'ARDREC-R437-DOCUMENTARY-BACKUP-v1'
 MAX_DB = 64 * 1024 * 1024
@@ -20,6 +19,15 @@ def _sync(path):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _write_receipt(path, raw):
+    """Create a private receipt independently of permissive ambient umask."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as out:
+        out.write(raw)
+        out.flush()
+        os.fsync(out.fileno())
 
 
 def _receipt(store, state, db_pin, kind):
@@ -79,7 +87,7 @@ def _copy(store, expected_head, destination, kind):
         inv.need(clone.status(expected_head)==state, 'COPY_REPLAY_MISMATCH')
     pin = _db_digest(destination)
     receipt = _receipt(store,state,pin,kind)
-    write_new(destination/'receipt.json', inv.canonical(receipt))
+    _write_receipt(destination/'receipt.json', inv.canonical(receipt))
     _sync(destination); _sync(destination.parent)
     inv.need(verify(destination,store.material,store.material_pin,expected_head,receipt['sha256'],
                     excluded=store.excluded,math=store.math)==receipt,'COPY_VERIFY')
