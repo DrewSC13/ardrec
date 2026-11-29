@@ -65,6 +65,7 @@ COMANDOS:
   suficiencia Consulta documental de linea base (solo lectura)
   reconciliacion Reproduccion documental integrada (solo lectura)
   documental Ciclo documental integrado y exportacion privada
+  documental-sucesion Sucesion prospectiva de linea base documental
 
 SESION DEV:
   --durable-dev-root   Almacen durable de desarrollo
@@ -81,6 +82,7 @@ AYUDA:
   python -m ardrec suficiencia --help
   python -m ardrec reconciliacion --help
   python -m ardrec documental --help
+  python -m ardrec documental-sucesion --help
   python -m ardrec --durable-dev-root RUTA --help
 
 ALCANCE:
@@ -98,6 +100,9 @@ ALCANCE:
     if argv and argv[0] == 'familias':
         from ardrec.coordination.family_cli import main as family_main
         return family_main(argv[1:])
+    if argv and argv[0] == 'documental-sucesion':
+        from ardrec.experiments.documentary_successor import main as successor_main
+        return successor_main(argv[1:])
     if argv and argv[0] == 'documental':
         from ardrec.experiments.documentary_cycle import main as documentary_main
         return documentary_main(argv[1:])
