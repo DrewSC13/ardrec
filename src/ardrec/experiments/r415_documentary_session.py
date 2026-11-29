@@ -40,6 +40,12 @@ def private_file(p):
          and s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o600, 'PRIVATE_SESSION_FILE')
 
 
+class _PreviewRollback(Exception):
+    """Internal control flow: transaction must roll back before preview returns."""
+    def __init__(self, result):
+        self.result = result
+
+
 class Session:
     def __init__(self, directory, material, material_pin, *, create=False, math=None, excluded=(), read_only=False):
         need(type(read_only) is bool and not (read_only and create)
@@ -171,10 +177,40 @@ class Session:
         with self.transaction():
             return self.replay(expected)
 
-    def append(self, expected, reviews, supports):
-        """Append only explicitly reviewed assertions; all writes roll back on error."""
+    def preview_append(self, expected, reviews, supports):
+        """Compute the exact candidate using native replay, then roll back all writes."""
+        try:
+            self._append(expected, reviews, supports, expected_next=None, preview=True)
+        except _PreviewRollback as stop:
+            return stop.result
+        raise AssertionError('PREVIEW_DID_NOT_ROLL_BACK')
+
+    def reconcile_append(self, expected, expected_next):
+        """Read back one planned transition against two independently retained pins.
+
+        An unrelated or later head is rejected. Never retries or commits automatically.
+        """
+        risk.pin(expected)
+        risk.pin(expected_next)
+        need(expected != expected_next, 'IDENTICAL_TRANSITION_HEADS')
+        with self.transaction():
+            current = self.replay()
+            if current['sha256'] == expected:
+                return 'NOT_COMMITTED'
+            need(current['sha256'] == expected_next and
+                 current['previous_sha256'] == expected, 'UNEXPECTED_RECONCILIATION_HEAD')
+            return 'COMMITTED'
+
+    def append(self, expected, reviews, supports, *, expected_next=None):
+        """Append reviewed assertions, optionally pinning the exact successor before commit."""
+        return self._append(expected, reviews, supports, expected_next=expected_next, preview=False)
+
+    def _append(self, expected, reviews, supports, *, expected_next, preview):
         need(not self.read_only, 'READ_ONLY_SESSION')
         risk.pin(expected)
+        if expected_next is not None:
+            risk.pin(expected_next)
+            need(expected_next != expected, 'IDENTICAL_TRANSITION_HEADS')
         need(type(reviews) is list and 1<=len(reviews)<=2048 and len(risk.canonical(reviews))<=MAX_REVIEW_BYTES,'NEW_REVIEW_DOMAIN')
         need(type(supports) is dict,'SUPPORT_MAP')
         required={h for r in reviews for h in r['support_sha256']}
@@ -196,4 +232,8 @@ class Session:
             result=self.calculate(merged)
             doc=self.insert(seq,expected,merged,result)
             need(self.replay(doc['sha256'])==doc,'POSTWRITE_REPLAY')
+            if expected_next is not None:
+                need(doc['sha256'] == expected_next, 'SUCCESSOR_HEAD_MISMATCH')
+            if preview:
+                raise _PreviewRollback(doc)
             return doc

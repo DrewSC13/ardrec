@@ -114,6 +114,30 @@ jobs:
           print('R437_NATIVE_BACKUP=PASS_9; P8=NO-GO')
           PYTEST
 
+      - name: R441 native documentary transaction recovery / Conciliacion transaccional
+        run: |
+          PYTHONPATH=src:lab/tests ARDREC_TEST_NATIVE=1 python3 -B - <<'PYTEST'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_documentary_transaction.py')
+          if loader.errors or suite.countTestCases()!=8: raise SystemExit('R441_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.expectedFailures or result.unexpectedSuccesses or result.testsRun!=8: raise SystemExit('R441_TESTS')
+          print('R441_DOCUMENTARY_TRANSACTION=PASS_8; P8=NO-GO')
+          PYTEST
+
+      - name: R442 native documentary intent / Intencion documental
+        run: |
+          PYTHONPATH=src:lab/tests ARDREC_TEST_NATIVE=1 python3 -B - <<'PYTEST'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_documentary_intent.py')
+          if loader.errors or suite.countTestCases()!=8: raise SystemExit('R442_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.expectedFailures or result.unexpectedSuccesses or result.testsRun!=8: raise SystemExit('R442_TESTS')
+          print('R442_DOCUMENTARY_INTENT=PASS_8; P8=NO-GO')
+          PYTEST
+
       - name: R239 prospective signed scope and regression
         run: |
           PYTHONPATH=src python3 -B - <<'PYR239'

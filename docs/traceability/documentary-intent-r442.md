@@ -1,0 +1,5 @@
+# R442 — Intención documental persistente / Durable documentary intent
+
+`prepare(store, expected, reviews, supports, path)` usa la previsualización R441 con rollback y crea un recibo fuera de la sesión, privado, exclusivo y sincronizado. Vincula material, exclusiones, predecesor, sucesor, generación y huellas de entradas. `confirm` requiere el pin de recibo retenido independientemente y las mismas entradas; aplica CAS nativo con sucesor esperado. `reconcile` solo concilia el predecesor o sucesor directo, nunca reintenta ni escribe una actualización. Ante una interrupción antes de devolver el pin, un recibo parcial o no retenido independientemente no acredita una intención. Los datos de entrada originales deben conservarse aparte; no se duplican en el recibo. No sustituye custodia externa de frescura, recuperación ante pérdida de energía, ni A9 operacional. P8 NO-GO. Sin observaciones experimentales.
+
+Private, explicit, pinned documentary intent built on R441. No new database, scheduler, network, authority, or automatic retries. The caller retains the receipt pin and original inputs independently. Tests are synthetic software fixtures only.
