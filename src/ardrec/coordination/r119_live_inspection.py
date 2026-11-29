@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sqlite3
 import sys
 
 from ardrec.coordination import r115_dev_admission_contract as contract
@@ -580,6 +581,9 @@ def main(argv=None) -> int:
                    help='R166-F3: causas saneadas desde stderr del recibo, no nuevas sondas')
     p.add_argument('--r163-presencia', action='store_true',
                    help='R166-F3: solo metadata local de rutas R163, no acredita root')
+    p.add_argument('--documental', nargs=5,
+                   metavar=('MATERIAL', 'MANIFEST_SHA', 'TRANSACTION_SHA', 'SESSION', 'SESSION_SHA'),
+                   help='R422: reproduccion documental separada, sin admitir evidencia')
     p.add_argument('--repo', type=Path, default=Path.cwd())
     args = p.parse_args(argv)
     try:
@@ -602,8 +606,14 @@ def main(argv=None) -> int:
         need(view['r119_live']['host'] == host, 'HOST_REPLAY_DRIFT')
         verify_view(view)
         tui.validate_dashboard_report(view)
+        documentary = None
+        if args.documental is not None:
+            from ardrec.experiments import documentary_cycle as cycle
+            root, manifest, transaction, session, pin = args.documental
+            documentary = cycle.load(Path(root), manifest, transaction, Path(session), pin)
+            tui.documentary_lines(documentary)
     except (Stop, f5.Stop, f13.Stop, f14.Stop, contract.Rejected,
-            OSError, ValueError, TypeError, KeyError) as exc:
+            OSError, ValueError, TypeError, KeyError, ArithmeticError, sqlite3.Error) as exc:
         print('R119_STOP=' + str(exc), file=sys.stderr)
         return 2
     print('R119_CAPTURE_ROOT='+str(folder))
@@ -628,9 +638,18 @@ def main(argv=None) -> int:
     if args.r163_presencia:
         for line in r163_presence_lines():
             print(line)
+    if documentary is not None:
+        print('R119_DOCUMENTARY=READ_ONLY_REPLAY')
+        print('R119_DOCUMENTARY_SESSION_SHA256='+documentary['session_sha256'])
+        if args.texto:
+            for line in tui.documentary_lines(documentary):
+                print(line)
     if args.tui:
         try:
-            tui.run_dashboard_tui(view)
+            if documentary is None:
+                tui.run_dashboard_tui(view)
+            else:
+                tui.run_dashboard_tui(view, documentary=documentary)
         except (RuntimeError, KeyboardInterrupt) as exc:
             print('R119_TUI_STOP='+str(exc), file=sys.stderr)
             return 2

@@ -719,8 +719,43 @@ def _wrapped(rows: list[str], width: int) -> list[str]:
     return result
 
 
+def documentary_lines(doc: dict[str, Any], protocol: str | None = None) -> list[str]:
+    """R422 projection, never A6 admission, risk confirmation or A9 publication."""
+    from ardrec.experiments import documentary_cycle as cycle
+    from ardrec.experiments import r406_admin_inventory as inv
+    inv.verify_seal(doc, doc['sha256'])
+    inv.need(doc['schema'] == cycle.SCHEMA and
+             doc['scope'] == 'READ_ONLY_DOCUMENTARY_CYCLE' and
+             doc['operational_authority'] is False and doc['operational_phase'] is None and
+             doc['transition'] is None and doc['executable_agenda'] is None and
+             doc['baseline_closed'] == 0 and doc['confirmed_rf'] is None and
+             doc['a6'] == 'ND' and doc['a9'] == 'NOT_PUBLISHED' and
+             doc['p7'] == 'DRAFT_NOT_FROZEN' and doc['p8'] == 'NO-GO',
+             'TUI_DOCUMENTARY_SCOPE')
+    rows = doc['rows']
+    inv.need(len(rows) == 54 and {r['slot_id'] for r in rows} == set(inv.SLOTS) and
+             all(r['protocol'] == r['slot_id'].split('-')[0] and
+                 r['confirmed_rf'] is None and r['operational_phase'] is None
+                 for r in rows), 'TUI_DOCUMENTARY_UNITS')
+    inv.need(protocol is None or protocol in inv.PROTOS, 'TUI_DOCUMENTARY_PROTOCOL')
+    selected = [r for r in rows if protocol is None or r['protocol'] == protocol]
+    missing = {d: sum(d in r['missing_ordinals'] for r in selected) for d in cycle.DIMS}
+    return ['ESTUDIO R422 / SOLO DOCUMENTAL',
+            f'UNIDADES ADMINISTRATIVAS: {len(selected)}',
+            f'GEN DOCUMENTAL: {doc["generation"]}',
+            'ORDINALES PENDIENTES: ' + str(sum(missing.values())) + '/' + str(3*len(selected)),
+            'EXP/PRO/IMP: ' + '/'.join(str(missing[d]) for d in cycle.DIMS),
+            'R0 CANDIDATOS: ' + str(sum(r['r0_candidate'] is not None for r in selected)),
+            'R0/RF CONFIRMADOS: 0 (RF ND)',
+            'A6 ND / A9 NOT_PUBLISHED / P8 NO-GO',
+            'A8 DOCUMENTAL: ' + ' '.join(f'{k}:{v}' for k,v in sorted(doc['closure'].items())),
+            'SESSION SHA: ' + doc['session_sha256'],
+            'REPORT SHA: ' + doc['sha256']]
+
+
 def render_dashboard_frame(report: dict[str, Any], state: DashboardState,
-                           width: int = 120, height: int = 32) -> list[str]:
+                           width: int = 120, height: int = 32, *,
+                           documentary: dict[str, Any] | None = None) -> list[str]:
     """Fotograma reproducible sin curses, ideal para pruebas y captura."""
     validate_dashboard_report(report)
     width = max(24, min(int(width), 240))
@@ -790,6 +825,16 @@ def render_dashboard_frame(report: dict[str, Any], state: DashboardState,
         details_rows = detail_rows(report, state.selected)
         summary_content = summary_rows(report)
         nav_title = 'ALGORITMOS'
+    if documentary is not None:
+        if 'r119_live' not in report:
+            raise DashboardError('documentary_requires_r119')
+        protocol = SERVICE_ORDER[state.service_selected].upper() if service_mode else None
+        study_lines = documentary_lines(documentary, protocol)
+        # The original sealed host report is never mutated or merged with R422.
+        # Put the separate source first where relevant; keep every original row.
+        if service_mode or state.selected in (1, 5, 6, 7, 8, 9):
+            details_rows = study_lines + ['--- CAPTURA FISICA R119 ---', ''] + details_rows
+        summary_content = summary_content[:3] + study_lines[:8] + summary_content[3:]
     focus = '>' if state.focus == 'STAGES' else ' '
     panel_height = height - 5
     if width >= 114 and state.show_summary and not state.compact:
@@ -859,9 +904,13 @@ def _selected_nav_span(line: str, state: DashboardState, width: int) -> tuple[in
     return (1, nav_width - 1)
 
 
-def run_dashboard_tui(report: dict[str, Any]) -> None:
+def run_dashboard_tui(report: dict[str, Any], *, documentary: dict[str, Any] | None = None) -> None:
     """Dashboard reactivo a teclas, pero sin temporizadores ni efectos operativos."""
     validate_dashboard_report(report)
+    if documentary is not None:
+        if 'r119_live' not in report:
+            raise DashboardError('documentary_requires_r119')
+        documentary_lines(documentary)
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise RuntimeError('Dashboard TUI requiere una terminal interactiva real')
     import curses
@@ -889,7 +938,8 @@ def run_dashboard_tui(report: dict[str, Any]) -> None:
         while True:
             screen.erase()
             height, width = screen.getmaxyx()
-            frame = render_dashboard_frame(report, state, max(24, width - 1), height)
+            frame = render_dashboard_frame(report, state, max(24, width - 1), height,
+                                           documentary=documentary)
             for y, line in enumerate(frame[:height]):
                 attr = curses.color_pair(4) if colors else 0
                 if colors:
