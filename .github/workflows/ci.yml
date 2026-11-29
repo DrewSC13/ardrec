@@ -102,6 +102,18 @@ jobs:
           print('R426_NATIVE_REPLAY=PASS_5; P8=NO-GO')
           PYTEST
 
+      - name: R437 native documentary backup / Recuperacion documental
+        run: |
+          PYTHONPATH=src:lab/tests ARDREC_TEST_NATIVE=1 python3 -B - <<'PYTEST'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_documentary_backup.py')
+          if loader.errors or suite.countTestCases()!=9: raise SystemExit('R437_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.expectedFailures or result.unexpectedSuccesses or result.testsRun!=9: raise SystemExit('R437_TESTS')
+          print('R437_NATIVE_BACKUP=PASS_9; P8=NO-GO')
+          PYTEST
+
       - name: R239 prospective signed scope and regression
         run: |
           PYTHONPATH=src python3 -B - <<'PYR239'
