@@ -58,6 +58,7 @@ Uso: python -m ardrec [comando] [opciones]
 COMANDOS:
   arquitectura  Modelo monousuario declarado (solo lectura)
   identidad  Recibo privado de identidad y procedencia DEV
+  autoridad  Autorización prospectiva y revocación monousuario DEV
   live       Observabilidad fisica de solo lectura
   dev        Ciclo nativo DEV y recuperacion (sin despacho)
   caso       Archivo y reproduccion documental
@@ -77,6 +78,7 @@ SESION DEV:
 AYUDA:
   python -m ardrec arquitectura --help
   python -m ardrec identidad --help
+  python -m ardrec autoridad --help
   python -m ardrec live --help
   python -m ardrec dev --help
   python -m ardrec caso --help
@@ -101,6 +103,9 @@ ALCANCE:
     if argv and argv[0] == 'identidad':
         from ardrec.coordination.r189_execution_identity import main as identity_main
         return identity_main(argv[1:])
+    if argv and argv[0] == 'autoridad':
+        from ardrec.coordination.r189_single_operator_authority import main as authority_main
+        return authority_main(argv[1:])
     if argv and argv[0] == 'dev':
         from ardrec.coordination.r384_dev_cycle import main as dev_main
         return dev_main(argv[1:])
