@@ -1,0 +1,5 @@
+# R412 — Static defensive A1 control evaluation / Evaluación de controles declarados
+
+The module evaluates a small, explicit defensive policy against the three retained R410 main files. It uses the native typed three-valued A1 kernel. It never evaluates a service, accesses a network, reads a credential, modifies the original files, or infers effective security from text. A missing, duplicated, unsupported or ambiguous declaration is ND. Include, Match and inheritance boundaries are recorded. The conjunction of declarations is not a conclusion about effective controls. Probability and impact are not inferred. The source matrix remains unchanged; no A6 admission, A9 publication or P8 authority.
+
+El resultado se vincula por SHA-256 a cada unidad. Las declaraciones son insumos de revisión defensiva, no una valoración técnica aprobada ni una observación experimental definitiva. Las pruebas de parser usan textos mínimos de prueba, no resultados experimentales. Las tres pruebas nativas se ejecutan en Prometheus.

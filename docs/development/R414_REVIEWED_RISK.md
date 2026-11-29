@@ -1,0 +1,7 @@
+# R414 — Puente de riesgo documental / Documentary risk bridge
+
+API: `evaluate(material, material_pin, reviews, read_support)` in `ardrec.experiments.r414_reviewed_risk`.
+
+Uses the verified R410 report and externally reviewed documentary assertions. It checks the unit/configuration, support bytes, classification declaration and ordinal domain; equivalent profiles count once; conflicting or unresolved declarations block the point. A missing baseline or absent review never produces a point. Uses native contribution and A7 exact-preview mathematics, with prototype equal weights, not a frozen experimental configuration. No negative substitution is enabled. Input review IDs and condition IDs are documentary declarations, not authenticated technical truth or proof of independence. The API does not classify observations, execute tests, admit A6, publish A9, or grant P8. Main configuration material cannot serve as dynamic support. For actual research, review provenance and independence, effective configuration, condition identity, baseline, parameter freeze and formal admission remain mandatory.
+
+The applicator verifies the actual R410 and R412 sources and runs with zero new reviewed observations. Unit-test fixtures are isolated; no test fixture enters the experimental matrix. Future callers can use the same API with explicitly reviewed, independently supported data; never fabricate inputs to get a non-null result.

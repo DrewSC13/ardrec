@@ -60,6 +60,9 @@ jobs:
                   raise SystemExit(f'{label}_TEST_FAILURE')
           PY
 
+      - name: R390-R417 native accumulated regressions / Regresiones nativas acumuladas
+        run: PYTHONPATH=src:lab/tests ARDREC_TEST_NATIVE=1 python3 -B scripts/verificar_regresiones_r390_r417.py
+
       - name: R239 prospective signed scope and regression
         run: |
           PYTHONPATH=src python3 -B - <<'PYR239'
