@@ -43,6 +43,49 @@ jobs:
 
       - name: Verificar empaquetado / Verify packaging
         run: python scripts/verificar_ci.py python
+      - name: E3 semantic persistence and interrupted recovery
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYE3'
+          import unittest
+
+          suites = (
+              ("E3_SEMANTICS",
+               "test_e3_complete_analytical_review.py", 10),
+              ("E3_RECOVERY",
+               "test_e3_analytical_recovery.py", 10),
+          )
+
+          total = 0
+
+          for label, pattern, expected in suites:
+              loader = unittest.TestLoader()
+              suite = loader.discover(
+                  "lab/tests", pattern=pattern
+              )
+
+              if loader.errors or suite.countTestCases() != expected:
+                  raise SystemExit(label + "_DISCOVERY_FAIL")
+
+              result = unittest.TextTestRunner(
+                  verbosity=2
+              ).run(suite)
+
+              if (not result.wasSuccessful()
+                      or result.skipped
+                      or result.expectedFailures
+                      or result.unexpectedSuccesses
+                      or result.testsRun != expected):
+                  raise SystemExit(label + "_FAIL")
+
+              total += result.testsRun
+              print(label + "=PASS", flush=True)
+
+          if total != 20:
+              raise SystemExit("E3_TOTAL_INVALID")
+
+          print("E3_REGRESSIONS=20/20")
+          PYE3
+
       - name: R189-F1-F4 portable regressions / Regresiones portables monousuario
         run: PYTHONPATH=src:lab/tests python3 -B scripts/verificar_regresiones_r189.py --mode portable
       - name: Descubrir y ejecutar R50-A R51 / Discover and run R50-A R51
