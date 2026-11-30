@@ -39,7 +39,8 @@ def source_candidates(session: dict[str, Any], *, hypothetical: bool) -> list[di
                          else unit['a2']['initial_phase']),
                 'guard':control['truth'],
                 'applicable':bool(hypothetical and unit['service_id']=='SSH_DEV'),
-                'precedence':(10 if case_id == 'CASE_REFERENCE' else 20),
+                # A3 control-DAG ordering is separate from A4 thesis precedence.
+                'precedence':(1 if case_id == 'CASE_REFERENCE' else 2),
                 'initial_risk':unit['a2']['initial_risk'],
                 'evidence':unit['a2']['accumulated_evidence'],
                 'criticality':unit['a2']['normalized_criticality'],
@@ -60,7 +61,7 @@ def analyze_selection(scenario: dict[str, Any]) -> dict[str, Any]:
         raise ReviewError('prepared_session_cannot_select')
     if a4_projection['selected'] != {
             'service_id':'SSH_DEV','case_id':'CASE_REFERENCE',
-            'priority':'1/4','precedence':10}:
+            'priority':'1/4','precedence':1}:
         raise ReviewError('shadow_oracle_mismatch')
     return {'session_sha256':session.sha256,
             'a4_confirmed':a4_confirmed,

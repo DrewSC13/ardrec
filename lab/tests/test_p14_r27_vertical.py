@@ -22,6 +22,11 @@ class VerticalTests(unittest.TestCase):
         a=analyze_selection(self.scenario)
         self.assertIsNone(a['a4_confirmed']['selected'])
         self.assertEqual(a['a4_hypothetical']['selected']['case_id'],'CASE_REFERENCE')
+        self.assertEqual(a['a4_hypothetical']['selected']['precedence'],1)
+        self.assertTrue(all(
+            1 <= row['precedence'] <= 4
+            for row in a['a4_hypothetical']['candidates']
+        ))
         self.assertEqual(a['a4_hypothetical']['eligible_count'],2)
     def test_durable_local_fixture_and_idempotent_replay(self):
         with TemporaryDirectory() as temp:

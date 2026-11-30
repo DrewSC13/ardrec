@@ -23,7 +23,7 @@ def build_shadow_dashboard(doc: dict[str, Any], scenario: dict[str, Any],
         doc.get('r70_snapshot_sha256') != r70.get('analytical_snapshot_sha256') or
         doc.get('a1_decisions') != r70.get('a1_decisions') or
         doc.get('a4_shadow_selection') != {'service_id':'SSH_DEV',
-            'case_id':'CASE_REFERENCE','priority':'1/4','precedence':10} or
+            'case_id':'CASE_REFERENCE','priority':'1/4','precedence':1} or
         doc.get('a3_operational_guard') != 'NO_GO' or
         doc.get('a5_local_benign_outcome') != 'BENIGN_EXIT_ZERO' or
         doc.get('a5_local_benign_starts') != 1 or
