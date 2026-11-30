@@ -115,8 +115,13 @@ def validated_reports(blobs: dict[str, bytes]) -> dict[str, str]:
          gen.get('physical_observation_attested') is False and
          gen.get('operational_dispatch') is False and gen.get('p8_operational') == 'NO-GO',
          'gen1_contract_invalid')
-    need(shadow.get('a4_shadow_selection') == {
-          'service_id':'SSH_DEV', 'case_id':'CASE_REFERENCE', 'priority':'1/4', 'precedence':10} and
+    # A4 table 3.8: CASE_REFERENCE maps to precedence 1.
+    # The precedence must be an integer in the thesis domain 1..4.
+    selection = shadow.get('a4_shadow_selection')
+    need(type(selection) is dict and
+         type(selection.get('precedence')) is int and
+         selection == {
+          'service_id':'SSH_DEV', 'case_id':'CASE_REFERENCE', 'priority':'1/4', 'precedence':1} and
          shadow.get('a4_confirmed_selection') is None and
          shadow.get('a5_local_benign_starts') == 1 and
          shadow.get('a5_local_benign_outcome') == 'BENIGN_EXIT_ZERO' and
