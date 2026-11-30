@@ -40,6 +40,7 @@ class R71ShadowCycleTests(unittest.TestCase):
         doc=self.run_shadow()
         self.assertEqual(doc['a4_shadow_selection']['service_id'],'SSH_DEV')
         self.assertEqual(doc['a4_shadow_selection']['case_id'],'CASE_REFERENCE')
+        self.assertEqual(doc['a4_shadow_selection']['precedence'],1)
         self.assertIsNone(doc['a4_confirmed_selection'])
         self.assertEqual(doc['a5_local_benign_outcome'],'BENIGN_EXIT_ZERO')
         self.assertEqual(doc['a5_local_benign_starts'],1)

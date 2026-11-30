@@ -79,7 +79,7 @@ def run_shadow_cycle(durable: Path, benign: Path, candidate: dict[str, Any],
     _need(result['a4_confirmed']['selected'] is None and
           select['selected'] == {
               'service_id': 'SSH_DEV', 'case_id': 'CASE_REFERENCE',
-              'priority': '1/4', 'precedence': 10} and
+              'priority': '1/4', 'precedence': 1} and
           select['eligible_count'] == 2 and
           result['a5']['request_id'] == RID and
           result['a5']['state'] == 'RECORDED_LIMITED' and

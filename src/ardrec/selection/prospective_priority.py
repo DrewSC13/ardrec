@@ -21,7 +21,8 @@ from ardrec.selection import greedy_development as native
 
 
 INPUT_SCHEMA = "ARDREC-R262-PRIORITY-INPUT-v1"
-SCHEMA = "ARDREC-R262-ADAPTIVE-PRIORITY-v1"
+SCHEMA = "ARDREC-R262-ADAPTIVE-PRIORITY-v2"
+LEGACY_SCHEMA = "ARDREC-R262-ADAPTIVE-PRIORITY-v1"
 
 WEIGHTS = ("1/3", "1/3", "1/3")
 
@@ -61,7 +62,7 @@ def valid_sha(value):
     )
 
 
-def validate_candidate(row):
+def _validate_candidate(row, *, legacy=False):
 
     need(
         type(row) is dict
@@ -101,7 +102,10 @@ def validate_candidate(row):
         precedence is None
         or (
             type(precedence) is int
-            and 0 <= precedence <= 1023
+            and (
+                (0 <= precedence <= 1023)
+                if legacy else native.valid_precedence(precedence)
+            )
         ),
         "PRECEDENCE_INVALID",
     )
@@ -115,6 +119,10 @@ def validate_candidate(row):
             native.rational(row[name])
 
     return True
+
+
+def validate_candidate(row):
+    return _validate_candidate(row, legacy=False)
 
 
 def eligibility(row):
@@ -134,7 +142,7 @@ def eligibility(row):
     return None
 
 
-def build(source, expected_sha256):
+def _build_internal(source, expected_sha256, *, legacy=False):
 
     evidence.verify_digest(source)
 
@@ -164,7 +172,7 @@ def build(source, expected_sha256):
     )
 
     for row in candidates:
-        validate_candidate(row)
+        _validate_candidate(row, legacy=legacy)
 
     need(
         len({
@@ -245,11 +253,16 @@ def build(source, expected_sha256):
 
     else:
 
-        result = native.select_development(
-            complete,
-            source["sha256"],
-            weights=WEIGHTS,
-        )
+        if legacy:
+            result = native._select_development(
+                complete, source["sha256"], weights=WEIGHTS,
+                precedence_min=0, precedence_max=1023,
+                schema=native.LEGACY_FORMAT,
+            )
+        else:
+            result = native.select_development(
+                complete, source["sha256"], weights=WEIGHTS,
+            )
 
         need(
             native.verify_selection(
@@ -282,7 +295,7 @@ def build(source, expected_sha256):
         )
 
     return durable.seal({
-        "schema": SCHEMA,
+        "schema": LEGACY_SCHEMA if legacy else SCHEMA,
         "source_sha256": source["sha256"],
         "scope": "PROSPECTIVE_REVIEW_ONLY",
         "status": status,
@@ -311,12 +324,31 @@ def build(source, expected_sha256):
     })
 
 
+def build(source, expected_sha256):
+    """Construye exclusivamente informes A4 v2."""
+    return _build_internal(
+        source, expected_sha256, legacy=False
+    )
+
+
 def verify(report, source, expected_sha256):
+
 
     evidence.verify_digest(report)
 
+    schema = report.get("schema")
+
     need(
-        report == build(source, expected_sha256),
+        schema in (SCHEMA, LEGACY_SCHEMA),
+        "REPORT_SCHEMA_INVALID",
+    )
+
+    legacy = schema == LEGACY_SCHEMA
+
+    need(
+        report == _build_internal(
+            source, expected_sha256, legacy=legacy
+        ),
         "REPORT_NOT_REPRODUCIBLE",
     )
 

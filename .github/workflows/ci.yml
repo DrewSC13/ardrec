@@ -197,7 +197,8 @@ jobs:
               ("R336", "test_r336_matrix_batch.py", 10),
               ("R339", "test_r339_exact_rational_measurements.py", 12),
               ("R261", "test_r261_vm_functional_evidence.py", 8),
-              ("R262", "test_r262_prospective_priority.py", 10),
+              ("R27_A4", "test_p14_r27_selection.py", 17),
+              ("R262", "test_r262_prospective_priority.py", 14),
               ("R267", "test_r267_pilot_controller.py", 8),
               ("R270", "test_r270_pilot_observation.py", 8),
               ("R276", "test_r276_native_pilot_archive.py", 8),
@@ -261,12 +262,12 @@ jobs:
                   flush=True,
               )
 
-          if total != 299:
+          if total != 320:
               raise SystemExit(
                   f"PROSPECTIVE_TEST_TOTAL_INVALID:{total}"
               )
 
-          print("PROSPECTIVE_REGRESSIONS=299/299")
+          print("PROSPECTIVE_REGRESSIONS=320/320")
           print("OPERATIONAL_ACTIVATION=NO")
           PYR239
 

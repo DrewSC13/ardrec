@@ -77,7 +77,7 @@ def validate_dashboard_report(report: dict[str, Any]) -> None:
                 re.fullmatch(r'[0-9a-f]{64}', d[k]) is None for k in hashes) or
             d.get('a4_selected') != {
                 'service_id':'SSH_DEV','case_id':'CASE_REFERENCE',
-                'priority':'1/4','precedence':10} or
+                'priority':'1/4','precedence':1} or
             d.get('a5_request') != 'r27.dev_tutor_001.ssh_case_reference' or
             d.get('a7_hypothetical_rf') != '5/12' or
             type(d.get('a1_decisions')) is not dict or

@@ -191,6 +191,36 @@ class IntegratedDemo(unittest.TestCase):
         finally:
             db.chmod(0o600)
 
+
+    def test_24_a4_shadow_precedence_uses_thesis_domain(self):
+        original = self.docs()
+        shadow = json.loads(original['shadow.json'])
+
+        expected = {
+            'service_id': 'SSH_DEV',
+            'case_id': 'CASE_REFERENCE',
+            'priority': '1/4',
+            'precedence': 1,
+        }
+
+        self.assertEqual(shadow.get('a4_shadow_selection'), expected)
+
+        for invalid in (0, 5, 9, 10, 1023, True, 1.0, "1"):
+            with self.subTest(precedence=invalid):
+                mutated = json.loads(original['shadow.json'])
+                mutated['a4_shadow_selection']['precedence'] = invalid
+
+                changed = dict(original)
+                encoded = r75.canonical(mutated)
+                changed['shadow.json'] = encoded
+                changed['shadow_replay.json'] = encoded
+
+                with self.assertRaisesRegex(
+                    r75.R75Error, 'shadow_contract_invalid'
+                ):
+                    r75.validated_reports(changed)
+
+
 class GateShape(unittest.TestCase):
     def test_16_one_mode_is_mandatory(self):
         p=subprocess.run([sys.executable,'-B',str(SCRIPT),'--receipt-dir','/tmp/a'],

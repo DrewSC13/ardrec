@@ -22,6 +22,12 @@ class NativeIntegration(unittest.TestCase):
     def test_source_bound_preview(self):
         doc = build_development_cycle(self.fixture)
         self.assertTrue(verify_development_cycle(doc, scenario=self.fixture))
+        self.assertEqual(doc['r27']['selected_hypothetical'], {
+            'service_id': 'SSH_DEV',
+            'case_id': 'CASE_REFERENCE',
+            'priority': '1/4',
+            'precedence': 1,
+        })
         self.assertIsNone(doc['r27']['selected_actual'])
         self.assertIsNone(doc['r27']['a5_state'])
         self.assertIsNone(doc['a7']['confirmed_rf'])
