@@ -59,6 +59,8 @@ jobs:
                "test_e3_evidence_chain.py", 10),
               ("E3_CHARACTERIZATION",
                "test_e3_characterization_contract.py", 12),
+              ("E3_ANALYTICAL_STATE",
+               "test_e3_analytical_state_contract.py", 12),
           )
 
           total = 0
@@ -86,10 +88,10 @@ jobs:
               total += result.testsRun
               print(label + "=PASS", flush=True)
 
-          if total != 52:
+          if total != 64:
               raise SystemExit("E3_TOTAL_INVALID")
 
-          print("E3_REGRESSIONS=52/52")
+          print("E3_REGRESSIONS=64/64")
           PYE3
 
       - name: R189-F1-F4 portable regressions / Regresiones portables monousuario
