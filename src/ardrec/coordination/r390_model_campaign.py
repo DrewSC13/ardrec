@@ -139,7 +139,7 @@ def prepare(doc, pin):
                 continue
             candidates.append({'service_id': sid, 'case_id': 'CASE_MODEL_REVIEW',
                 'phase': 'PENDIENTE' if pending else 'CERRADO', 'guard': g.value,
-                'applicable': pending, 'precedence': 10,
+                'applicable': pending, 'precedence': 1,
                 'initial_risk': m['frozen']['initial_risk'],
                 'evidence': m['analysis']['accumulated_evidence'],
                 'criticality': m['frozen']['normalized_criticality']})
