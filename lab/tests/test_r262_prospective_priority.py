@@ -103,7 +103,7 @@ class PriorityTests(unittest.TestCase):
 
     def test_03_precedence_and_stable_tie(self):
 
-        first = self.candidate(1, precedence=5)
+        first = self.candidate(1, precedence=4)
         second = self.candidate(2, precedence=1)
 
         report = self.evaluate(first, second)
@@ -247,6 +247,93 @@ class PriorityTests(unittest.TestCase):
             report["p8"], "NO-GO"
         )
 
+
+    def test_11_thesis_precedence_domain(self):
+
+        for value in (1, 2, 3, 4):
+
+            with self.subTest(precedence=value):
+
+                report = self.evaluate(
+                    self.candidate(1, precedence=value)
+                )
+
+                self.assertEqual(
+                    report["selected_preview"]["precedence"],
+                    value,
+                )
+
+    def test_12_invalid_precedence_rejected(self):
+
+        for value in (0, 5, 9, 1023, -1, True, False, "1", 1.0):
+
+            with self.subTest(precedence=repr(value)):
+
+                with self.assertRaisesRegex(
+                    ValueError, "PRECEDENCE_INVALID"
+                ):
+
+                    self.evaluate(
+                        self.candidate(1, precedence=value)
+                    )
+
+    def test_13_unknown_precedence_remains_nd(self):
+
+        report = self.evaluate(
+            self.candidate(1, precedence=None)
+        )
+
+        self.assertEqual(
+            report["status"],
+            "ELIGIBLE_PRIORITY_UNRESOLVED",
+        )
+
+        self.assertEqual(
+            report["unresolved_eligible_count"],
+            1,
+        )
+
+        self.assertIn(
+            "precedence",
+            report["candidates"][0]["missing_priority_inputs"],
+        )
+
+        self.assertIsNone(report["selected_preview"])
+        self.assertIsNone(report["native_selection"])
+
+    def test_14_legacy_r262_report_remains_verifiable(self):
+
+        source = self.source([
+            self.candidate(1, precedence=1023)
+        ])
+
+        legacy = engine._build_internal(
+            source, source["sha256"], legacy=True
+        )
+
+        with self.assertRaises(TypeError):
+            engine.build(
+                source, source["sha256"], _legacy=True
+            )
+
+        self.assertEqual(
+            legacy["schema"],
+            engine.LEGACY_SCHEMA,
+        )
+
+        self.assertTrue(
+            engine.verify(
+                legacy, source, source["sha256"]
+            )
+        )
+
+        with self.assertRaisesRegex(
+            ValueError, "PRECEDENCE_INVALID"
+        ):
+
+            engine.build(
+                source, source["sha256"]
+            )
 
 if __name__ == "__main__":
     unittest.main()

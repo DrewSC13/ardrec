@@ -12,7 +12,15 @@ import json
 import re
 from typing import Any
 
-FORMAT = 'ardrec-p14-r27-a4-development-selection-v1'
+FORMAT = 'ardrec-p14-r27-a4-development-selection-v2'
+LEGACY_FORMAT = 'ardrec-p14-r27-a4-development-selection-v1'
+PRECEDENCE_MIN = 1
+PRECEDENCE_MAX = 4
+LEGACY_PRECEDENCE_MIN = 0
+LEGACY_PRECEDENCE_MAX = 1023
+
+def valid_precedence(value: Any) -> bool:
+    return type(value) is int and PRECEDENCE_MIN <= value <= PRECEDENCE_MAX
 SOURCE = 'SYNTHETIC_PROJECTION_ONLY'
 CANON_RAT = re.compile(r'(?:0|[1-9][0-9]*)(?:/[1-9][0-9]*)?\Z', re.ASCII)
 IDENT = re.compile(r'[A-Z][A-Z0-9_]{0,63}\Z', re.ASCII)
@@ -56,9 +64,11 @@ def rational(value: Any) -> Fraction:
     return p
 
 
-def select_development(candidates: list[dict[str, Any]],
+def _select_development(candidates: list[dict[str, Any]],
                        session_sha256: str, *, weights: tuple[str, str, str] =
-                       ('1/3', '1/3', '1/3')) -> dict[str, Any]:
+                       ('1/3', '1/3', '1/3'),
+                       precedence_min: int, precedence_max: int,
+                       schema: str) -> dict[str, Any]:
     """No ejecuta comandos. Independiente del orden de entrada."""
     need(type(candidates) is list and len(candidates) <= 64, 'candidates_invalid')
     need(type(session_sha256) is str and re.fullmatch(r'[a-f0-9]{64}', session_sha256) is not None,
@@ -85,7 +95,8 @@ def select_development(candidates: list[dict[str, Any]],
         need(type(item['guard']) is str and item['guard'] in ('VERDADERO','FALSO','ND'),
              'guard_invalid')
         need(type(item['applicable']) is bool, 'applicable_invalid')
-        need(type(item['precedence']) is int and 0 <= item['precedence'] <= 1023,
+        need(type(item['precedence']) is int and
+             precedence_min <= item['precedence'] <= precedence_max,
              'precedence_invalid')
         r0, e, cn = (rational(item[k]) for k in
                      ('initial_risk', 'evidence', 'criticality'))
@@ -105,7 +116,7 @@ def select_development(candidates: list[dict[str, Any]],
     maxp = Fraction(winner['priority']) if winner is not None else None
     tie = sum(Fraction(c['priority']) == maxp for _,c in eligible) if winner else 0
     doc: dict[str,Any] = {
-        'schema':FORMAT, 'source_kind':SOURCE,
+        'schema':schema, 'source_kind':SOURCE,
         'session_sha256':session_sha256, 'weights':list(weights),
         'candidates':rows, 'eligible_count':len(eligible),
         'selected':None if winner is None else {
@@ -119,12 +130,35 @@ def select_development(candidates: list[dict[str, Any]],
     return doc
 
 
+def select_development(candidates: list[dict[str, Any]],
+                       session_sha256: str, *, weights: tuple[str, str, str] =
+                       ('1/3', '1/3', '1/3')) -> dict[str, Any]:
+    """Selector A4 vigente: precedencia operacional 1..4."""
+    return _select_development(
+        candidates, session_sha256, weights=weights,
+        precedence_min=PRECEDENCE_MIN,
+        precedence_max=PRECEDENCE_MAX,
+        schema=FORMAT,
+    )
+
+
 def verify_selection(doc: dict[str, Any], candidates: list[dict[str, Any]]) -> bool:
     need(type(doc) is dict and type(doc.get('sha256')) is str, 'report_invalid')
     claimed = doc['sha256']
     need(sha(canon({k:v for k,v in doc.items() if k!='sha256'})) == claimed,
          'report_digest_invalid')
-    expected = select_development(candidates, doc['session_sha256'],
-                                  weights=tuple(doc['weights']))
+    schema = doc.get('schema')
+    need(schema in (FORMAT, LEGACY_FORMAT), 'report_schema_invalid')
+    if schema == FORMAT:
+        precedence_min, precedence_max = PRECEDENCE_MIN, PRECEDENCE_MAX
+    else:
+        precedence_min, precedence_max = LEGACY_PRECEDENCE_MIN, LEGACY_PRECEDENCE_MAX
+    expected = _select_development(
+        candidates, doc['session_sha256'],
+        weights=tuple(doc['weights']),
+        precedence_min=precedence_min,
+        precedence_max=precedence_max,
+        schema=schema,
+    )
     need(canon(doc)==canon(expected), 'report_not_reproducible')
     return True

@@ -9,15 +9,16 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src'))
 from ardrec.selection.greedy_development import (
-    SelectionError, canon, select_development, verify_selection)
+    LEGACY_FORMAT, SelectionError, _select_development,
+    canon, select_development, verify_selection)
 
 SID='a'*64
 
 def sample():
     base=dict(phase='PENDIENTE',guard='VERDADERO',applicable=True,
               initial_risk='1/4',evidence='0',criticality='1/2')
-    return [dict(base,service_id='SSH_DEV',case_id='CASE_POLICY',precedence=20),
-            dict(base,service_id='SSH_DEV',case_id='CASE_REFERENCE',precedence=10),
+    return [dict(base,service_id='SSH_DEV',case_id='CASE_POLICY',precedence=2),
+            dict(base,service_id='SSH_DEV',case_id='CASE_REFERENCE',precedence=1),
             dict(base,service_id='FTP_DEV',case_id='CASE_POLICY',precedence=2,
                  phase='PREPARADO')]
 
@@ -25,7 +26,7 @@ class GreedyTests(unittest.TestCase):
     def test_exact_oracle(self):
         view=select_development(sample(),SID)
         self.assertEqual(view['selected'],dict(service_id='SSH_DEV',
-            case_id='CASE_REFERENCE',priority='1/4',precedence=10))
+            case_id='CASE_REFERENCE',priority='1/4',precedence=1))
         self.assertEqual(view['maximum_priority_ties'],2)
         self.assertEqual(view['eligible_count'],2)
         self.assertTrue(verify_selection(view,sample()))
@@ -54,7 +55,7 @@ class GreedyTests(unittest.TestCase):
         a=sample();a[0]['evidence']='1'
         self.assertEqual(select_development(a,SID)['selected']['case_id'],'CASE_POLICY')
     def test_lexical_tiebreak(self):
-        a=sample();a[0]['precedence']=10
+        a=sample();a[0]['precedence']=1
         self.assertEqual(select_development(a,SID)['selected']['case_id'],'CASE_POLICY')
     def test_reject_duplicate(self):
         a=sample();a.append(a[0].copy())
@@ -64,6 +65,35 @@ class GreedyTests(unittest.TestCase):
         for v in ('2/4',0.5,'1.0','-1','2'):
             a=sample();a[0]['evidence']=v
             with self.assertRaises(SelectionError): select_development(a,SID)
+    def test_thesis_precedence_domain(self):
+        for value in (1, 2, 3, 4):
+            with self.subTest(precedence=value):
+                candidate = sample()[:1]
+                candidate[0]["precedence"] = value
+                result = select_development(candidate, SID)
+                self.assertEqual(result["selected"]["precedence"], value)
+
+    def test_reject_outside_thesis_precedence_domain(self):
+        for value in (0, 5, 9, 1023, -1, True, False, "1", None, 1.0):
+            with self.subTest(precedence=repr(value)):
+                candidate = sample()[:1]
+                candidate[0]["precedence"] = value
+                with self.assertRaisesRegex(SelectionError, "precedence_invalid"):
+                    select_development(candidate, SID)
+
+    def test_legacy_v1_report_remains_verifiable(self):
+        candidate = dict(sample()[0], precedence=1023)
+        legacy = _select_development(
+            [candidate], SID,
+            weights=("1/3", "1/3", "1/3"),
+            precedence_min=0,
+            precedence_max=1023,
+            schema=LEGACY_FORMAT,
+        )
+        self.assertTrue(verify_selection(legacy, [candidate]))
+        with self.assertRaisesRegex(SelectionError, "precedence_invalid"):
+            select_development([candidate], SID)
+
     def test_weights_invalid(self):
         for w in (('0','1/2','1/2'),('1/2','1/2','1/2')):
             with self.assertRaises(SelectionError):
