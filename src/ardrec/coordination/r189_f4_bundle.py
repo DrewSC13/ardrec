@@ -12,7 +12,9 @@ import zipfile
 
 from ardrec.coordination import r146_independent_install as crypto
 
-SCHEMA = "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v1"
+SCHEMA = "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v2"
+HISTORICAL_SCHEMA = "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v1"
+SOURCE_BRANCH = "feat/r189-f4-coexistence-v2"
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 PERSON = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
@@ -124,6 +126,12 @@ def verify_manifest(manifest_raw: bytes, files: dict[str, bytes]) -> dict:
          "BUNDLE_MANIFEST_FIELDS_INVALID")
     expected = build_manifest(files, head=doc["approved_head"], tree=doc["approved_tree"],
                               operator_uid=doc["operator_uid"], operator_id=doc["operator_id"])
+    need(doc["schema"] in (SCHEMA, HISTORICAL_SCHEMA),
+         "BUNDLE_SCHEMA_INVALID")
+    if doc["schema"] == HISTORICAL_SCHEMA:
+        historical = parse(expected)
+        historical["schema"] = HISTORICAL_SCHEMA
+        expected = canonical(historical)
     need(expected == manifest_raw, "BUNDLE_MANIFEST_MISMATCH")
     return doc
 
@@ -137,10 +145,10 @@ def _git(root: Path, *args: str) -> bytes:
     return result.stdout
 
 
-def _tracked_bytes(root: Path, source_path: str) -> bytes:
+def _tracked_bytes(root: Path, source_path: str, head: str) -> bytes:
     need(_git(root, "ls-files", "--error-unmatch", "--", source_path),
          "BUNDLE_SOURCE_NOT_TRACKED:" + source_path)
-    raw = _git(root, "show", "HEAD:" + source_path)
+    raw = _git(root, "show", head + ":" + source_path)
     need(0 < len(raw) <= 1_000_000, "BUNDLE_SOURCE_SIZE_INVALID:" + source_path)
     return raw
 
@@ -149,11 +157,11 @@ def collect_files(root: Path) -> tuple[dict[str, bytes], str, str]:
     root = root.resolve(strict=True)
     need(root.is_dir() and not root.is_symlink(), "BUNDLE_ROOT_INVALID")
     branch = _git(root, "branch", "--show-current").decode("ascii").strip()
-    need(branch == "feat/ardrec-r189-continuidad", "BUNDLE_BRANCH_INVALID")
+    need(branch == SOURCE_BRANCH, "BUNDLE_BRANCH_INVALID")
     head = _git(root, "rev-parse", "HEAD").decode("ascii").strip()
     tree = _git(root, "rev-parse", "HEAD^{tree}").decode("ascii").strip()
     need(HEX40.fullmatch(head) and HEX40.fullmatch(tree), "BUNDLE_GIT_ID_INVALID")
-    _git(root, "verify-commit", "HEAD")
+    _git(root, "verify-commit", head)
     need(not _git(root, "status", "--porcelain=v1", "--untracked-files=all"),
          "BUNDLE_WORKTREE_DIRTY")
     files = {
@@ -161,8 +169,9 @@ def collect_files(root: Path) -> tuple[dict[str, bytes], str, str]:
         "runtime/ardrec/coordination/__init__.py": b"\"\"\"Externally installed ARDREC coordination runtime.\"\"\"\n",
     }
     for target, source in SOURCE_MAP.items():
-        files[target] = _tracked_bytes(root, source)
-    need(_git(root, "rev-parse", "HEAD").decode("ascii").strip() == head and
+        files[target] = _tracked_bytes(root, source, head)
+    need(_git(root, "branch", "--show-current").decode("ascii").strip() == branch and
+         _git(root, "rev-parse", "HEAD").decode("ascii").strip() == head and
          _git(root, "rev-parse", "HEAD^{tree}").decode("ascii").strip() == tree and
          not _git(root, "status", "--porcelain=v1", "--untracked-files=all"),
          "BUNDLE_SOURCE_CHANGED_DURING_COLLECTION")

@@ -1,5 +1,38 @@
 # ARDREC R189-F3 — Autoridad prospectiva monousuario y revocación
 
+> Vigencia: la descripcion inicial de este documento corresponde
+> a R189-F3 V1. El contrato activo de la entrega E2 es V2,
+> especificado en la seccion siguiente. V1 no concede alcance V2.
+
+## Contrato vigente E2 — R189-F3 V2
+
+El esquema firmado vigente es
+`ARDREC-R189-F3-SINGLE-OPERATOR-AUTHORITY-v2`.
+
+El nuevo almacen privado se ubica en `~/ardrec-lab/r189-f3-v2/authority`.
+
+Los destinos firmados se limitan a:
+
+- `r189-b4-source-candidate-v2`
+- `r189-b9-source-candidate-v2`
+
+Se exige un manifiesto F4 V2 vinculado al recibo F2 de la misma
+revision. Los manifiestos V1 y los destinos R163 historicos
+no autorizan staging V2.
+
+La ventana de 60 segundos, el presupuesto de un intento,
+la firma Ed25519, la revocacion monotona y la custodia
+monousuario permanecen sin modificaciones.
+
+Los documentos R163 de compatibilidad no sustituyen
+la autorizacion R189 V2.
+
+Los almacenes anteriores no se migran, sobrescriben
+ni reinterpretan como autorizaciones V2.
+
+### Contrato historico V1
+
+
 ## Propósito y límite
 
 R189-F3 incorpora una autorización prospectiva firmada, de alcance exacto y un solo intento, vinculada a un recibo R189-F2. La entrega inicial autoriza exclusivamente la preparación DEV del staging de fuentes candidatas B4/B9 mediante la frontera R189-F4. No autoriza instalación operacional, ejecución de B4/B9, tráfico de red, arranque de máquinas virtuales, admisión A6, publicación A9, pilotaje ni recolección definitiva. P7 permanece `DRAFT_NOT_FROZEN` y P8 permanece `NO-GO`.

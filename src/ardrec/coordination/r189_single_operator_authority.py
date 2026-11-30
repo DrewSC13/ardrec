@@ -26,7 +26,7 @@ from ardrec.coordination import r146_independent_install as crypto
 from ardrec.coordination import r163_single_operator_install_policy as legacy
 from ardrec.coordination import r189_execution_identity as f2
 
-SCHEMA = "ARDREC-R189-F3-SINGLE-OPERATOR-AUTHORITY-v1"
+SCHEMA = "ARDREC-R189-F3-SINGLE-OPERATOR-AUTHORITY-v2"
 TRUST_SCHEMA = SCHEMA + "-trust"
 AUTH_SCHEMA = SCHEMA + "-authorization"
 REV_SCHEMA = SCHEMA + "-revocation"
@@ -34,7 +34,7 @@ AUTH_PREFIX = (AUTH_SCHEMA + "\x00").encode("ascii")
 REV_PREFIX = (REV_SCHEMA + "\x00").encode("ascii")
 STORE_SCHEMA = SCHEMA + "-private-store"
 INPUT_SCHEMA = SCHEMA + "-root-input"
-DEFAULT_STORE = Path("/home/cicada/ardrec-lab/r189-f3/authority")
+DEFAULT_STORE = Path("/home/cicada/ardrec-lab/r189-f3-v2/authority")
 # Canonical system interpreter for the isolated root agent. The generic
 # /usr/bin/python3 name is a symlink on Prometheus and is deliberately refused.
 ROOT_PYTHON = Path("/usr/bin/python3.14")
@@ -50,7 +50,7 @@ MAX_REVOCATION_AGE_SECONDS = 60
 STAGE_UNIT = "R189-F4-SOURCE-STAGE"
 STAGE_SCENARIO = "R189-F4-SOURCE-STAGE-DEV"
 STAGE_OPERATION = "STAGE_B4_B9_SOURCE_CANDIDATES"
-STAGE_DESTINATIONS = ("r163-b4-source-candidate-v1", "r163-b9-source-candidate-v1")
+STAGE_DESTINATIONS = ("r189-b4-source-candidate-v2", "r189-b9-source-candidate-v2")
 STAGE_PHASE = "DEV"
 
 
@@ -480,7 +480,7 @@ def _bundle_manifest(path: Path, head: str, tree: str,
     expected_inventory = sha(canonical({"B4/source.py": crypto.B4_SHA,
                                         "B9/source.py": crypto.B9_SHA}))
     files = doc.get("files")
-    need(doc.get("schema") == "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v1" and
+    need(doc.get("schema") == "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v2" and
          doc.get("approved_head") == head and doc.get("approved_tree") == tree and
          doc.get("operator_uid") == operator_uid and doc.get("operator_id") == operator_id and
          doc.get("inventory_sha256") == expected_inventory and type(files) is dict and
@@ -607,7 +607,7 @@ def validate_authority(*, trust_raw: bytes, authorization_raw: bytes,
     expected_inventory = sha(canonical({"B4/source.py": crypto.B4_SHA,
                                         "B9/source.py": crypto.B9_SHA}))
     bundle_files = bundle.get("files")
-    need(bundle.get("schema") == "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v1" and
+    need(bundle.get("schema") == "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v2" and
          bundle.get("approved_head") == f2_doc["source"]["head"] and
          bundle.get("approved_tree") == f2_doc["source"]["tree"] and
          bundle.get("operator_uid") == operator_uid and bundle.get("operator_id") == operator_id and

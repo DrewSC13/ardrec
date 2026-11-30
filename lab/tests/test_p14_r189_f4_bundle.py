@@ -118,5 +118,52 @@ class R189F4BundleTests(unittest.TestCase):
                              operator_uid=UID, operator_id=OPERATOR)
 
 
+
+    def test_10_historical_v1_manifest_is_readable(self):
+        current = m.build_manifest(
+            self.files,
+            head=HEAD,
+            tree=TREE,
+            operator_uid=UID,
+            operator_id=OPERATOR,
+        )
+
+        historical = m.parse(current)
+        historical["schema"] = m.HISTORICAL_SCHEMA
+
+        checked = m.verify_manifest(
+            m.canonical(historical),
+            self.files,
+        )
+
+        self.assertEqual(
+            checked["schema"],
+            m.HISTORICAL_SCHEMA,
+        )
+
+        self.assertEqual(
+            m.parse(current)["schema"],
+            m.SCHEMA,
+        )
+
+        self.assertNotEqual(
+            current,
+            m.canonical(historical),
+        )
+
+    def test_11_wrong_source_branch_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(
+                m,
+                "_git",
+                return_value=b"unauthorized-branch",
+            ):
+                with self.assertRaisesRegex(
+                    m.Refusal,
+                    "BUNDLE_BRANCH_INVALID",
+                ):
+                    m.collect_files(Path(tmp))
+
+
 if __name__ == "__main__":
     unittest.main()

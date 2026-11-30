@@ -1,5 +1,64 @@
 # R189-F4 — Agente externo y staging durable de fuentes candidatas
 
+> Vigencia: la descripcion original se conserva como
+> documentacion historica V1. La entrega E2 introduce una
+> generacion V2 separada, sin migracion de artefactos R163.
+
+## Contrato vigente E2 — Coexistencia R163/R189
+
+R189-F4 V2 utiliza espacios de persistencia distintos de los
+candidatos historicos R163.
+
+- Fuente de construccion: `feat/r189-f4-coexistence-v2`.
+- Instalacion: `/opt/ardrec/r189-f4-agent-v2`.
+- Candidato B4: `/var/lib/ardrec/r189-b4-source-candidate-v2`.
+- Candidato B9: `/var/lib/ardrec/r189-b9-source-candidate-v2`.
+- Estado durable: `/var/lib/ardrec/r189-f4-stage-state-v2`.
+
+Se versionan el bundle, la autoridad F3, el journal, los
+manifiestos candidatos y el recibo terminal.
+
+La construccion obtiene los blobs desde el commit fijado.
+Verifica firma, rama, HEAD, TREE y limpieza del checkout.
+Los cambios concurrentes detectados invalidan la recopilacion.
+
+El preflight revisa el espacio de persistencia sin escribir
+y rechaza candidatos, pendientes y recibos sin journal.
+El staging revalida la condicion antes de crear estado y
+dentro del bloqueo exclusivo.
+
+La lectura documental de bundles V1 permanece disponible.
+Esto no equivale a migrar su autoridad, journal o recibo a V2.
+El bootstrap y el agente V2 requieren el esquema V2.
+
+### Regresiones
+
+El inventario R189 comprende 147 metodos de prueba.
+
+- Modo host: 147 pruebas, incluida la identidad real
+  del interprete y el ciclo F3 asociado.
+- Modo portable: 145 pruebas, con dos comprobaciones
+  fisicas identificadas y reservadas al host.
+- El ciclo portable F3 sustituye exclusivamente
+  la identidad del interprete por una fixture de prueba.
+- Ningun modo concede autoridad operacional.
+
+Ejecutar desde el checkout:
+
+```zsh
+PYTHONPATH=src:lab/tests python3 -B scripts/verificar_regresiones_r189.py --mode host
+PYTHONPATH=src:lab/tests python3 -B scripts/verificar_regresiones_r189.py --mode portable
+```
+
+La aceptacion efectiva del agente externo, el staging real
+V2 y su recibo terminal permanecen pendientes hasta contar
+con resultados verificables del host.
+
+P7 permanece DRAFT_NOT_FROZEN. P8 permanece NO-GO.
+
+### Contrato historico V1
+
+
 ## Estado y alcance
 
 R189-F4 implementa el bundle reproducible del agente root, la validación directa de F2/F3, el journal durable de cuatro fases y la publicación de dos fuentes candidatas en cuarentena. El agente se instala fuera del checkout en `/opt/ardrec/r189-f4-agent-v1`. La ejecución privilegiada desde el checkout está prohibida.
