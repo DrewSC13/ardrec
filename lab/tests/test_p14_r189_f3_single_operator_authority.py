@@ -10,6 +10,7 @@ import base64
 import copy
 import hashlib
 import os
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -76,7 +77,7 @@ def f2_fixture():
 def bundle_fixture():
     inventory = {"B4/source.py": crypto.B4_SHA,
                  "B9/source.py": crypto.B9_SHA}
-    doc = {"schema": "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v1",
+    doc = {"schema": "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v2",
            "approved_head": HEAD, "approved_tree": TREE,
            "inventory_sha256": sha(f1.canonical(inventory)),
            "operator_uid": UID, "operator_id": OPERATOR,
@@ -394,7 +395,7 @@ class R189F3AuthorityTests(unittest.TestCase):
     def test_33_root_python_symlink_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             alias = Path(folder) / "python3.14"
-            alias.symlink_to(m.ROOT_PYTHON)
+            alias.symlink_to(Path(sys.executable).resolve())
             with patch.object(m, "ROOT_PYTHON", alias):
                 with self.assertRaises(m.Refusal) as caught:
                     m._root_python_identity()
@@ -403,6 +404,9 @@ class R189F3AuthorityTests(unittest.TestCase):
     @unittest.skipIf(os.geteuid() == 0 or f2.ROOT is None,
                      "requires the nonroot operator and the full repository checkout")
     def test_34_issue_refresh_revoke_and_export(self):
+        self._exercise_issue_refresh_revoke_export()
+
+    def _exercise_issue_refresh_revoke_export(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             store = root / "authority"
@@ -437,6 +441,74 @@ class R189F3AuthorityTests(unittest.TestCase):
                 self.assertIn("r189-revocation-history/000003.json", names)
                 self.assertNotIn("authorization-private.pem", names)
                 self.assertNotIn("revocation-private.pem", names)
+
+
+
+    def test_35_historical_bundle_cannot_authorize_v2(self):
+        historical = dict(self.bundle_doc)
+
+        historical["schema"] = (
+            "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v1"
+        )
+
+        with self.assertRaisesRegex(
+            m.Refusal,
+            "R189_BUNDLE_BINDING_INVALID",
+        ):
+            self.verify(
+                bundle_manifest_raw=m.canonical(historical),
+            )
+
+    def test_36_signed_historical_destinations_refused(self):
+        old_scope = dict(self.auth)
+
+        old_scope["destinations"] = [
+            "r163-b4-source-candidate-v1",
+            "r163-b9-source-candidate-v1",
+        ]
+
+        raw = m.canonical(
+            m.sign(
+                self.auth_private,
+                m.AUTH_PREFIX,
+                old_scope,
+            ),
+        )
+
+        with self.assertRaisesRegex(
+            m.Refusal,
+            "R189_AUTHORIZATION_SCOPE_INVALID",
+        ):
+            self.verify(
+                authorization_raw=raw,
+            )
+
+
+    def test_37_portable_authority_lifecycle(self):
+        # Only the interpreter identity is a synthetic
+        # fixture. Signatures and store operations are real.
+        with patch.object(
+            m,
+            "_root_python_identity",
+            return_value=(
+                m.ROOT_PYTHON.as_posix(),
+                ROOT_RUNTIME,
+            ),
+        ):
+            self._exercise_issue_refresh_revoke_export()
+
+    def test_38_missing_root_interpreter_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            missing = Path(folder) / "python3.14"
+
+            with patch.object(
+                m, "ROOT_PYTHON", missing
+            ):
+                with self.assertRaisesRegex(
+                    m.Refusal,
+                    "ROOT_PYTHON_NOT_FOUND",
+                ):
+                    m._root_python_identity()
 
 
 if __name__ == "__main__":

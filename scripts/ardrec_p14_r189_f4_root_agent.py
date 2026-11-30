@@ -23,15 +23,15 @@ import sys
 import time
 import uuid
 
-INSTALL_ROOT = Path("/opt/ardrec/r189-f4-agent-v1")
+INSTALL_ROOT = Path("/opt/ardrec/r189-f4-agent-v2")
 SELF = INSTALL_ROOT / "installer.py"
 RUNTIME = INSTALL_ROOT / "runtime"
 MANIFEST = INSTALL_ROOT / "manifest.json"
-DEFAULT_AUTHORITY = Path("/home/cicada/ardrec-lab/r189-f3/authority")
+DEFAULT_AUTHORITY = Path("/home/cicada/ardrec-lab/r189-f3-v2/authority")
 PARENT = Path("/var/lib/ardrec")
-STATE = PARENT / "r189-f4-stage-state-v1"
-CANDIDATE_NAMES = {"b4": "r163-b4-source-candidate-v1",
-                   "b9": "r163-b9-source-candidate-v1"}
+STATE = PARENT / "r189-f4-stage-state-v2"
+CANDIDATE_NAMES = {"b4": "r189-b4-source-candidate-v2",
+                   "b9": "r189-b9-source-candidate-v2"}
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 REV_NAME = re.compile(r"revocation-([0-9]{6})\.json\Z")
 MAX_WINDOW_NS = 60_000_000_000
@@ -171,7 +171,7 @@ def _preverify_installed_runtime():
          type(doc["operator_id"]) is str and
          re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", doc["operator_id"]) and
          type(doc["files"]) is dict and
-         doc["schema"] == "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v1" and
+         doc["schema"] == "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v2" and
          set(doc["files"]) == expected_files and
          doc["custody_mode"] == "SINGLE_HUMAN_OPERATOR" and
          doc["independent_authority"] is False and
@@ -245,6 +245,8 @@ def _load_installed_bundle(bundle):
 
 def _read_authority(authority_dir: Path, *, engine, bundle, f2, f3):
     operator_uid, operator_gid, operator_name = _sudo_operator_identity()
+    need(tuple(CANDIDATE_NAMES.values()) == f3.STAGE_DESTINATIONS,
+         "SIGNED_DESTINATION_CONTRACT_MISMATCH")
     need(authority_dir.is_absolute() and not authority_dir.is_symlink(),
          "AUTHORITY_DIRECTORY_INVALID")
     st = authority_dir.lstat()
@@ -345,7 +347,7 @@ def _candidate_payload(files: dict[str, bytes], head: str, engine) -> dict:
     b4, b9 = files["source/B4/source.py"], files["source/B9/source.py"]
     need(digest(b4) == engine.B4_SHA and digest(b9) == engine.B9_SHA,
          "SOURCE_PIN_MISMATCH")
-    schema = "ARDREC-R189-F4-QUARANTINED-SOURCE-v1"
+    schema = "ARDREC-R189-F4-QUARANTINED-SOURCE-v2"
     b4_manifest = engine.canonical({"schema": schema + "-b4", "head": head,
         "source_sha256": engine.B4_SHA, "candidate_only": True,
         "root_install_authorized": False, "runtime_activated": False, "p8": "NO-GO"})
@@ -453,7 +455,7 @@ def _receipt_bytes(authority: dict, *, journal_head: str,
                    payload: dict, engine, final_revocation_sha256: str | None = None,
                    final_revocation_sequence: int | None = None) -> bytes:
     body = {
-        "schema": "ARDREC-R189-F4-SOURCE-STAGE-RECEIPT-v1",
+        "schema": "ARDREC-R189-F4-SOURCE-STAGE-RECEIPT-v2",
         "attempt_id": authority["attempt_id"],
         "authorization_sha256": authority["authorization_sha256"],
         "bundle_manifest_sha256": authority["bundle_sha256"],
@@ -506,17 +508,95 @@ def _stage_one(key: str, content: dict, *, engine) -> None:
     engine.verify_dir(target, content, 0)
 
 
+def _preflight_storage(authority, journal) -> str:
+    """Inspect V2 storage without mutating artifacts."""
+    _secure_directory(PARENT, owner=0)
+
+    def present(path):
+        return path.exists() or path.is_symlink()
+
+    candidates = [
+        PARENT / name
+        for name in CANDIDATE_NAMES.values()
+    ]
+
+    if not present(STATE):
+        need(
+            not any(present(path) for path in candidates),
+            "ORPHAN_CANDIDATE_WITHOUT_JOURNAL",
+        )
+        return "ABSENT"
+
+    _secure_directory(
+        STATE, owner=0, mode=0o700
+    )
+
+    permitted = {
+        "stage.lock",
+        "journal.jsonl",
+        "receipt.json",
+        "pending-b4",
+        "pending-b9",
+    }
+
+    need(
+        {path.name for path in STATE.iterdir()} <= permitted,
+        "STAGE_STATE_SCOPE_DRIFT",
+    )
+
+    journal_path = STATE / "journal.jsonl"
+
+    if not present(journal_path):
+        need(
+            not any(present(path) for path in candidates),
+            "ORPHAN_CANDIDATE_WITHOUT_JOURNAL",
+        )
+        need(
+            not present(STATE / "receipt.json"),
+            "ORPHAN_TERMINAL_RECEIPT",
+        )
+        need(
+            not any(
+                present(STATE / name)
+                for name in ("pending-b4", "pending-b9")
+            ),
+            "ORPHAN_PENDING_WITHOUT_JOURNAL",
+        )
+        return "PRESENT"
+
+    raw = _read_root_state(journal_path)
+
+    history = journal.verify_records(
+        raw,
+        expected_attempt_id=authority["attempt_id"],
+        expected_authorization_sha256=authority["authorization_sha256"],
+        expected_bundle_sha256=authority["bundle_sha256"],
+    )
+
+    need(
+        history["count"] > 0,
+        "EMPTY_EXISTING_JOURNAL",
+    )
+
+    initial = history["records"][0]
+
+    need(
+        initial["head"] == authority["bundle_doc"]["approved_head"]
+        and initial["tree"] == authority["bundle_doc"]["approved_tree"]
+        and initial["boot_id"] == authority["boot_id"],
+        "JOURNAL_SOURCE_IDENTITY_MISMATCH",
+    )
+
+    return "PRESENT"
+
+
 def run_preflight(authority_dir: Path) -> dict:
     _root_entry()
     engine, bundle, journal, f2, f3 = _load_runtime()
     _manifest_raw, _manifest_doc, _files = _load_installed_bundle(bundle)
     authority = _review(authority_dir, engine=engine, bundle=bundle,
                         journal=journal, f2=f2, f3=f3, phase="PREFLIGHT")
-    _secure_directory(PARENT, owner=0)
-    state_status = "ABSENT"
-    if STATE.exists() or STATE.is_symlink():
-        _secure_directory(STATE, owner=0, mode=0o700)
-        state_status = "PRESENT"
+    state_status = _preflight_storage(authority, journal)
     return {"status": "R189_F4_PREFLIGHT_PASS", "attempt_id": authority["attempt_id"],
             "head": authority["bundle_doc"]["approved_head"],
             "tree": authority["bundle_doc"]["approved_tree"],
@@ -534,6 +614,7 @@ def run_stage(authority_dir: Path) -> dict:
     authority = _review(authority_dir, engine=engine, bundle=bundle,
                         journal=journal, f2=f2, f3=f3, phase="BEFORE_JOURNAL")
     _elapsed(start_ns)
+    _preflight_storage(authority, journal)
     _create_state_dir()
     lock_fd = _lock_state()
     try:
@@ -543,6 +624,7 @@ def run_stage(authority_dir: Path) -> dict:
                             journal=journal, f2=f2, f3=f3, phase="BEFORE_JOURNAL")
         _elapsed(start_ns)
         auth = f3.parse(authority["authorization_raw"], 32768)["statement"]
+        _preflight_storage(authority, journal)
         payload = _candidate_payload(files, manifest_doc["approved_head"], engine)
         journal_path = STATE / "journal.jsonl"
         receipt_path = STATE / "receipt.json"

@@ -17,7 +17,7 @@ import stat
 import sys
 import zipfile
 
-INSTALL_ROOT = Path("/opt/ardrec/r189-f4-agent-v1")
+INSTALL_ROOT = Path("/opt/ardrec/r189-f4-agent-v2")
 B4_SHA = "f64ce5f8c31cd80f98d07f47eb99728e15e406a66b697044e3d5eefd6a3f73e8"
 B9_SHA = "c3c840f66476f3f0bbd87e48f657fdc6270e09b57b130eaf9c5b3cb68980cbd3"
 FILES = {
@@ -129,7 +129,7 @@ def read_bundle(path: Path, operator_uid: int):
          re.fullmatch(r"[0-9a-f]{40}", doc["approved_head"]) and
          type(doc.get("approved_tree")) is str and
          re.fullmatch(r"[0-9a-f]{40}", doc["approved_tree"]) and
-         doc["schema"] == "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v1" and
+         doc["schema"] == "ARDREC-R189-F4-ROOT-SOURCE-BUNDLE-v2" and
          doc["operator_uid"] == operator_uid and
          doc["custody_mode"] == "SINGLE_HUMAN_OPERATOR" and
          doc["independent_authority"] is False and

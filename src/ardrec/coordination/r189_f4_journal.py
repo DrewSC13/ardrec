@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 
-SCHEMA = "ARDREC-R189-F4-DURABLE-JOURNAL-v1"
+SCHEMA = "ARDREC-R189-F4-DURABLE-JOURNAL-v2"
 ZERO = "0" * 64
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 HEX32 = re.compile(r"[0-9a-f]{32}\Z")

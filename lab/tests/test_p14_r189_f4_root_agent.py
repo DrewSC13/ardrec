@@ -5,9 +5,12 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import unittest
+import tempfile
 from unittest.mock import patch
 
 from ardrec.coordination import r146_independent_install as crypto
+from ardrec.coordination import r189_single_operator_authority as authority
+from ardrec.coordination import r189_f4_journal as journal
 
 AGENT_PATH = Path(__file__).resolve().parents[2] / "scripts/ardrec_p14_r189_f4_root_agent.py"
 spec = importlib.util.spec_from_file_location("r189_f4_root_agent_test", AGENT_PATH)
@@ -71,6 +74,113 @@ class R189F4RootAgentTests(unittest.TestCase):
         with patch.object(agent.time, "monotonic_ns", return_value=61_000_000_000):
             with self.assertRaises(agent.Refusal):
                 agent._elapsed(0)
+
+
+
+    def test_06_historical_candidates_coexist_without_mutation(self):
+        self.assertEqual(
+            tuple(agent.CANDIDATE_NAMES.values()),
+            authority.STAGE_DESTINATIONS,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+
+            for key in ("b4", "b9"):
+                directory = parent / (
+                    f"r163-{key}-source-candidate-v1"
+                )
+
+                directory.mkdir()
+
+                (directory / "historical.bin").write_bytes(
+                    b"historical-fixture"
+                )
+
+            state = parent / "r189-f4-stage-state-v2"
+
+            before = sorted(
+                (
+                    str(path.relative_to(parent)),
+                    path.read_bytes(),
+                )
+                for path in parent.rglob("*")
+                if path.is_file()
+            )
+
+            with (
+                patch.object(agent, "PARENT", parent),
+                patch.object(agent, "STATE", state),
+                patch.object(agent, "_secure_directory"),
+            ):
+                result = agent._preflight_storage(
+                    {}, journal
+                )
+
+            after = sorted(
+                (
+                    str(path.relative_to(parent)),
+                    path.read_bytes(),
+                )
+                for path in parent.rglob("*")
+                if path.is_file()
+            )
+
+            self.assertEqual(result, "ABSENT")
+            self.assertEqual(before, after)
+            self.assertFalse(state.exists())
+
+    def test_07_orphan_v2_artifacts_are_refused_before_writes(self):
+        for key in (
+            "b4",
+            "b9",
+            "pending-b4",
+            "pending-b9",
+            "receipt",
+        ):
+            with self.subTest(key=key):
+                with tempfile.TemporaryDirectory() as tmp:
+                    parent = Path(tmp)
+
+                    state = (
+                        parent / "r189-f4-stage-state-v2"
+                    )
+
+                    if key in ("b4", "b9"):
+                        directory = (
+                            parent / agent.CANDIDATE_NAMES[key]
+                        )
+                        directory.mkdir()
+
+                    else:
+                        state.mkdir()
+
+                        if key in (
+                            "pending-b4", "pending-b9"
+                        ):
+                            (state / key).mkdir()
+
+                        else:
+                            (
+                                state / "receipt.json"
+                            ).write_bytes(b"fixture")
+
+                    with (
+                        patch.object(agent, "PARENT", parent),
+                        patch.object(agent, "STATE", state),
+                        patch.object(agent, "_secure_directory"),
+                    ):
+                        with self.assertRaisesRegex(
+                            agent.Refusal,
+                            "ORPHAN_",
+                        ):
+                            agent._preflight_storage(
+                                {}, journal
+                            )
+
+                    self.assertFalse(
+                        (state / "journal.jsonl").exists()
+                    )
 
 
 if __name__ == "__main__":
