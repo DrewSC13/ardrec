@@ -49,3 +49,32 @@ No executor authority, technical evidence accreditation,
 operational publication or confirmed risk is established.
 
 AL-06 and AL-07 remain open pending full functional acceptance.
+
+## Recuperacion interrumpida / Interrupted recovery
+
+planned_receipt calcula las identidades esperadas antes
+de iniciar las escrituras.
+
+resume exige la huella del recibo esperado y las fuentes
+originales. Las generaciones instaladas se verifican
+mediante el archivo nativo; las ausentes se reconstruyen.
+
+Los restos pendientes no se promueven ni se eliminan.
+No se selecciona automaticamente la ultima generacion.
+
+La reanudacion requiere un archivo existente e inicializado.
+Una interrupcion durante la inicializacion del propio archivo
+requiere revision separada.
+
+The planned receipt is not proof of completed persistence.
+
+Explicit resume verifies installed snapshots and reconstructs
+missing ones from the original sources.
+
+The caller must retain the expected receipt independently.
+Operational freshness and global publication remain outside
+this contract.
+
+No operational authority is granted.
+
+P8 remains NO-GO.

@@ -10,6 +10,7 @@ from ardrec.analytical import (
     ObjectReference,
     REFERENCE_ROLES,
     check_frozen_compatibility,
+    encode_projection,
 )
 from ardrec.analytical_references import (
     ROLES,
@@ -23,6 +24,7 @@ from ardrec.coordination import integrated_analytical_cycle as cycle
 from ardrec.evidence import evidence_revision
 from ardrec.persistence.analytical_archive import (
     AnalyticalArchive,
+    FORMAT as ARCHIVE_FORMAT,
     digest as bytes_digest,
 )
 
@@ -353,12 +355,8 @@ def recover(
     return result
 
 
-def persist(
-    archive_path,
-    sources,
-    expected_source_sha256,
-):
-    """Create a new versioned archive and verify its recovery."""
+def _planned_review(sources, expected_source_sha256):
+    """Calculate expected archive identities without writing."""
 
     trajectory, generations = prepare(
         sources,
@@ -367,21 +365,23 @@ def persist(
 
     pins = []
 
-    with AnalyticalArchive(
-        archive_path,
-        create=True,
-    ) as archive:
+    for projections, manifest, _, _ in generations:
 
-        for projections, manifest, objects, _ in generations:
+        metadata = canonical({
+            "format": ARCHIVE_FORMAT,
+            "manifest_sha256": bytes_digest(manifest),
+            "projection_sha256": [
+                bytes_digest(encode_projection(item))
+                for item in projections
+            ],
+        })
 
-            pin = archive.store(
-                projections,
-                manifest,
-                expected_manifest_sha256=bytes_digest(manifest),
-                load_object=objects.__getitem__,
-            )
+        pins.append(bytes_digest(metadata))
 
-            pins.append(pin)
+    require(
+        len(set(pins)) == len(generations),
+        "E3_PLANNED_GENERATION_COLLISION",
+    )
 
     receipt = receipt_body(
         trajectory,
@@ -390,6 +390,125 @@ def persist(
     )
 
     receipt["sha256"] = document_digest(receipt)
+
+    return receipt, generations
+
+
+def planned_receipt(sources, expected_source_sha256):
+    """Return a deterministic receipt before any archive write.
+
+    The receipt describes the expected content, not the completion
+    of a persistence transaction or its operational freshness.
+    """
+
+    receipt, _ = _planned_review(
+        sources,
+        expected_source_sha256,
+    )
+
+    return receipt
+
+
+def _write_prepared(
+    archive_path,
+    receipt,
+    generations,
+    *,
+    create,
+):
+    """Store exact candidates using the native archive writer."""
+
+    with AnalyticalArchive(
+        archive_path,
+        create=create,
+    ) as archive:
+
+        for expected_pin, candidate in zip(
+            receipt["snapshot_sha256"],
+            generations,
+            strict=True,
+        ):
+
+            projections, manifest, objects, _ = candidate
+
+            actual_pin = archive.store(
+                projections,
+                manifest,
+                expected_manifest_sha256=bytes_digest(
+                    manifest
+                ),
+                load_object=objects.__getitem__,
+            )
+
+            require(
+                actual_pin == expected_pin,
+                "E3_PLANNED_SNAPSHOT_MISMATCH",
+            )
+
+
+def resume(
+    archive_path,
+    sources,
+    expected_source_sha256,
+    expected_receipt_sha256,
+):
+    """Resume only an explicitly identified mathematical review.
+
+    Installed snapshots are revalidated by the native archive.
+    Missing snapshots are written from the original source.
+    Pending directories are never promoted or deleted here.
+    """
+
+    evidence_revision.fingerprint(
+        expected_receipt_sha256,
+    )
+
+    receipt, generations = _planned_review(
+        sources,
+        expected_source_sha256,
+    )
+
+    require(
+        receipt["sha256"] == expected_receipt_sha256,
+        "E3_RESUME_RECEIPT_PIN_MISMATCH",
+    )
+
+    _write_prepared(
+        archive_path,
+        receipt,
+        generations,
+        create=False,
+    )
+
+    recover(
+        archive_path,
+        receipt,
+        sources,
+        expected_source_sha256,
+        expected_receipt_sha256,
+    )
+
+    return receipt
+
+
+def persist(
+    archive_path,
+    sources,
+    expected_source_sha256,
+):
+    """Create and verify a source-bound analytical review."""
+
+    receipt, generations = _planned_review(
+        sources,
+        expected_source_sha256,
+    )
+
+    _write_prepared(
+        archive_path,
+        receipt,
+        generations,
+        create=True,
+    )
 
     recover(
         archive_path,
