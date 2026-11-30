@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import stat
@@ -40,6 +41,37 @@ class Refusal(ValueError):
 def need(ok, code):
     if not ok:
         raise Refusal(code)
+
+def _read_loginuid() -> int:
+    try:
+        raw = Path("/proc/self/loginuid").read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError) as exc:
+        raise Refusal("SUDO_LOGINUID_UNAVAILABLE") from exc
+    need(re.fullmatch(r"[0-9]{1,10}", raw) is not None,
+         "SUDO_LOGINUID_INVALID")
+    return int(raw)
+
+
+def _sudo_operator_identity() -> tuple[int, int, str]:
+    need(os.geteuid() == 0, "SUDO_ROOT_REQUIRED")
+    raw_uid = os.environ.get("SUDO_UID", "")
+    raw_gid = os.environ.get("SUDO_GID", "")
+    sudo_user = os.environ.get("SUDO_USER", "")
+    need(re.fullmatch(r"[1-9][0-9]{0,9}", raw_uid) is not None,
+         "SUDO_OPERATOR_UID_INVALID")
+    need(re.fullmatch(r"(?:0|[1-9][0-9]{0,9})", raw_gid) is not None,
+         "SUDO_OPERATOR_GID_INVALID")
+    need(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", sudo_user) is not None,
+         "SUDO_OPERATOR_NAME_INVALID")
+    uid, gid = int(raw_uid), int(raw_gid)
+    need(_read_loginuid() == uid, "SUDO_LOGINUID_MISMATCH")
+    try:
+        account = pwd.getpwuid(uid)
+    except (KeyError, OverflowError) as exc:
+        raise Refusal("SUDO_OPERATOR_ACCOUNT_UNKNOWN") from exc
+    need(account.pw_uid == uid and account.pw_name == sudo_user and
+         account.pw_gid == gid, "SUDO_OPERATOR_ACCOUNT_MISMATCH")
+    return uid, gid, sudo_user
 
 
 def sha(raw):
@@ -141,12 +173,15 @@ def main(argv=None):
     parser.add_argument("--operator-uid", type=int, required=True)
     args = parser.parse_args(argv)
     try:
-        need(os.geteuid() == 0 and os.getuid() == args.operator_uid > 0,
+        operator_uid, operator_gid, operator_name = _sudo_operator_identity()
+        need(args.operator_uid == operator_uid,
              "BOOTSTRAP_SINGLE_OPERATOR_CONTEXT_INVALID")
         need(sys.flags.isolated == 1 and sys.dont_write_bytecode and
              Path(sys.executable).resolve() == Path("/usr/bin/python3.14"),
              "BOOTSTRAP_RUNTIME_INVALID")
-        manifest_raw, manifest, files = read_bundle(args.bundle, args.operator_uid)
+        manifest_raw, manifest, files = read_bundle(args.bundle, operator_uid)
+        need(manifest.get("operator_id") == operator_name,
+             "BOOTSTRAP_OPERATOR_ID_MISMATCH")
         opt = Path("/opt")
         opt_st = opt.lstat()
         need(stat.S_ISDIR(opt_st.st_mode) and opt_st.st_uid == 0 and

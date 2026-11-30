@@ -15,6 +15,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import stat
@@ -43,6 +44,37 @@ class Refusal(ValueError):
 def need(ok: bool, code: str) -> None:
     if not ok:
         raise Refusal(code)
+
+def _read_loginuid() -> int:
+    try:
+        raw = Path("/proc/self/loginuid").read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError) as exc:
+        raise Refusal("SUDO_LOGINUID_UNAVAILABLE") from exc
+    need(re.fullmatch(r"[0-9]{1,10}", raw) is not None,
+         "SUDO_LOGINUID_INVALID")
+    return int(raw)
+
+
+def _sudo_operator_identity() -> tuple[int, int, str]:
+    need(os.geteuid() == 0, "SUDO_ROOT_REQUIRED")
+    raw_uid = os.environ.get("SUDO_UID", "")
+    raw_gid = os.environ.get("SUDO_GID", "")
+    sudo_user = os.environ.get("SUDO_USER", "")
+    need(re.fullmatch(r"[1-9][0-9]{0,9}", raw_uid) is not None,
+         "SUDO_OPERATOR_UID_INVALID")
+    need(re.fullmatch(r"(?:0|[1-9][0-9]{0,9})", raw_gid) is not None,
+         "SUDO_OPERATOR_GID_INVALID")
+    need(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", sudo_user) is not None,
+         "SUDO_OPERATOR_NAME_INVALID")
+    uid, gid = int(raw_uid), int(raw_gid)
+    need(_read_loginuid() == uid, "SUDO_LOGINUID_MISMATCH")
+    try:
+        account = pwd.getpwuid(uid)
+    except (KeyError, OverflowError) as exc:
+        raise Refusal("SUDO_OPERATOR_ACCOUNT_UNKNOWN") from exc
+    need(account.pw_uid == uid and account.pw_name == sudo_user and
+         account.pw_gid == gid, "SUDO_OPERATOR_ACCOUNT_MISMATCH")
+    return uid, gid, sudo_user
 
 
 def digest(raw: bytes) -> str:
@@ -212,27 +244,30 @@ def _load_installed_bundle(bundle):
 
 
 def _read_authority(authority_dir: Path, *, engine, bundle, f2, f3):
+    operator_uid, operator_gid, operator_name = _sudo_operator_identity()
     need(authority_dir.is_absolute() and not authority_dir.is_symlink(),
          "AUTHORITY_DIRECTORY_INVALID")
     st = authority_dir.lstat()
-    need(stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and
+    need(stat.S_ISDIR(st.st_mode) and st.st_uid == operator_uid and
          stat.S_IMODE(st.st_mode) == 0o700, "AUTHORITY_DIRECTORY_METADATA_INVALID")
-    meta_raw = _read_operator_file(authority_dir / "store.json", owner=os.getuid(), limit=8192)
+    meta_raw = _read_operator_file(authority_dir / "store.json", owner=operator_uid, limit=8192)
     meta = f3.parse(meta_raw, 8192)
+    need(meta.get("operator_id") == operator_name,
+         "F3_OPERATOR_NAME_MISMATCH")
     need(set(meta) == {"schema", "operator_id", "operator_uid", "created_at"} and
-         meta["schema"] == f3.STORE_SCHEMA and meta["operator_uid"] == os.getuid(),
+         meta["schema"] == f3.STORE_SCHEMA and meta["operator_uid"] == operator_uid,
          "AUTHORITY_STORE_IDENTITY_INVALID")
     operator_id = meta["operator_id"]
-    trust_raw = _read_operator_file(authority_dir / "trust.json", owner=os.getuid(), limit=8192)
-    auth_raw = _read_operator_file(authority_dir / "authorization.json", owner=os.getuid(), limit=32768)
-    f2_raw = _read_operator_file(authority_dir / "f2-receipt.json", owner=os.getuid(), limit=f2.MAX_BYTES)
-    bundle_raw = _read_operator_file(authority_dir / "bundle-manifest.json", owner=os.getuid(), limit=200_000)
+    trust_raw = _read_operator_file(authority_dir / "trust.json", owner=operator_uid, limit=8192)
+    auth_raw = _read_operator_file(authority_dir / "authorization.json", owner=operator_uid, limit=32768)
+    f2_raw = _read_operator_file(authority_dir / "f2-receipt.json", owner=operator_uid, limit=f2.MAX_BYTES)
+    bundle_raw = _read_operator_file(authority_dir / "bundle-manifest.json", owner=operator_uid, limit=200_000)
     names_before = sorted(p.name for p in authority_dir.iterdir()
                           if REV_NAME.fullmatch(p.name))
     need(bool(names_before), "AUTHORITY_REVOCATION_MISSING")
     need(names_before == [f"revocation-{i:06d}.json" for i in range(1, len(names_before) + 1)],
          "AUTHORITY_REVOCATION_SEQUENCE_GAP")
-    history = [_read_operator_file(authority_dir / name, owner=os.getuid(), limit=32768)
+    history = [_read_operator_file(authority_dir / name, owner=operator_uid, limit=32768)
                for name in names_before]
     names_after = sorted(p.name for p in authority_dir.iterdir()
                          if REV_NAME.fullmatch(p.name))
@@ -250,12 +285,12 @@ def _read_authority(authority_dir: Path, *, engine, bundle, f2, f3):
     for key_name in ("authorization-private.pem", "revocation-private.pem"):
         key_path = authority_dir / key_name
         key_st = key_path.lstat()
-        need(stat.S_ISREG(key_st.st_mode) and key_st.st_uid == os.getuid() and
+        need(stat.S_ISREG(key_st.st_mode) and key_st.st_uid == operator_uid and
              key_st.st_nlink == 1 and stat.S_IMODE(key_st.st_mode) == 0o600,
              "AUTHORITY_PRIVATE_KEY_METADATA_INVALID")
     installed_manifest, installed_doc, installed_files = _load_installed_bundle(bundle)
     need(bundle_raw == installed_manifest, "AUTHORITY_INSTALLED_BUNDLE_MISMATCH")
-    need(installed_doc["operator_uid"] == os.getuid() and
+    need(installed_doc["operator_uid"] == operator_uid and
          installed_doc["operator_id"] == operator_id, "BUNDLE_OPERATOR_MISMATCH")
     auth_doc = f3.parse(auth_raw, 32768)
     auth_stmt = auth_doc.get("statement")
@@ -268,13 +303,13 @@ def _read_authority(authority_dir: Path, *, engine, bundle, f2, f3):
         revocation_raw=history[-1], f2_receipt_raw=f2_raw,
         f2_receipt_sha256=auth_stmt.get("f2_receipt_sha256"),
         bundle_manifest_raw=bundle_raw, operator_id=operator_id,
-        operator_uid=os.getuid(), now=now,
+        operator_uid=operator_uid, now=now,
         root_runtime_sha256=root_sha, root_runtime_path=root_path,
         revocation_history=history)
     f2_doc = f2.validate(f2_raw, auth_stmt["f2_receipt_sha256"], operator_id,
-                         os.getuid(), "receipt-" + f2.parse(f2_raw)["receipt_id"] + ".json")
+                         operator_uid, "receipt-" + f2.parse(f2_raw)["receipt_id"] + ".json")
     current_boot = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
-    need(os.getgid() == f2_doc["identity"]["gid"][0] and
+    need(operator_gid == f2_doc["identity"]["gid"][0] and
          current_boot == f2_doc["identity"]["boot_id"] and
          os.uname().nodename == f2_doc["identity"]["host"] and
          os.uname().release == f2_doc["identity"]["kernel"],
@@ -620,8 +655,12 @@ def run_verify(authority_dir: Path = DEFAULT_AUTHORITY) -> dict:
     revocation state but never reopens or repeats the one-shot staging action.
     """
     _root_entry()
+    operator_uid, operator_gid, operator_name = _sudo_operator_identity()
     engine, bundle, journal, f2, f3 = _load_runtime()
     manifest_raw, manifest_doc, files = _load_installed_bundle(bundle)
+    need(manifest_doc["operator_uid"] == operator_uid and
+         manifest_doc["operator_id"] == operator_name,
+         "VERIFY_BUNDLE_OPERATOR_MISMATCH")
     _secure_directory(PARENT, owner=0)
     _secure_directory(STATE, owner=0, mode=0o700)
     lock_path = STATE / "stage.lock"
@@ -639,6 +678,7 @@ def run_verify(authority_dir: Path = DEFAULT_AUTHORITY) -> dict:
         history = journal.verify_records(raw_journal)
         need(history["count"] == 4 and history["complete"], "TERMINAL_JOURNAL_REQUIRED")
         auth_uid = history["records"][0]["operator_uid"]
+        need(auth_uid == operator_uid, "VERIFY_OPERATOR_UID_MISMATCH")
         _secure_directory(authority_dir, owner=auth_uid, mode=0o700)
         meta_raw = _read_operator_file(authority_dir / "store.json", owner=auth_uid, limit=8192)
         meta = f3.parse(meta_raw, 8192)
@@ -688,6 +728,8 @@ def run_verify(authority_dir: Path = DEFAULT_AUTHORITY) -> dict:
         f2_doc = f2.validate(f2_raw, auth_stmt["f2_receipt_sha256"],
             meta["operator_id"], auth_uid,
             "receipt-" + f2.parse(f2_raw)["receipt_id"] + ".json")
+        need(f2_doc["identity"]["gid"][0] == operator_gid,
+             "VERIFY_OPERATOR_GID_MISMATCH")
         need(f2_doc["source"]["head"] == manifest_doc["approved_head"] and
              f2_doc["source"]["tree"] == manifest_doc["approved_tree"] and
              f2_doc["identity"]["boot_id"] == terminal["boot_id"],
