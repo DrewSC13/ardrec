@@ -318,4 +318,38 @@ class CurrentTraceabilityTests(unittest.TestCase):
                         self.validate()
 
 
+    def test_e37_inventory_and_historical_baseline(self):
+        report = self.validate()
+        self.assertEqual(report['e3_7_software_tests'], 66)
+        self.assertEqual(report['e3_7_reviewed_source_count'], 7)
+        self.assertEqual(report['baseline_python_tests'], 405)
+        self.assertFalse(report['e3_7_hardware_freshness_accredited'])
+        self.assertEqual(report['open_findings'], ['AL-06', 'AL-07'])
+        self.assertEqual(report['system_functional_acceptance'], 'PENDING')
+        self.assertEqual(report['experimental_validation'], 'NOT_RUN')
+
+    def test_e37_inventory_rejects_missing_extra_and_renamed(self):
+        target = min(checker.E3_7_TEST_IDS)
+        original = self.inventory
+        for inventory in ([x for x in original if x != target],
+                          [*original, target + '_extra'],
+                          [target + '_renamed' if x == target else x for x in original]):
+            self.inventory = inventory
+            with self.assertRaisesRegex(ValueError, 'Metodos E3.7'):
+                self.validate()
+        self.inventory = original
+
+    def test_e37_historical_native_pin_cannot_be_rewritten(self):
+        self.registry['source_files'][checker.E3_7_NATIVE_PATH] = checker.E3_7_NATIVE_CURRENT_SHA256
+        with self.assertRaisesRegex(ValueError, 'Huella histórica E3.7 alterada'):
+            self.validate()
+
+    def test_e37_source_pins_reject_changes(self):
+        from unittest.mock import patch
+        for path in checker.E3_7_SOURCE_SHA256:
+            with self.subTest(path=path), patch.dict(checker.E3_7_SOURCE_SHA256, {path: '0'*64}):
+                with self.assertRaisesRegex(ValueError, 'Fuente E3.7 modificada'):
+                    self.validate()
+
+
 if __name__=='__main__':unittest.main()

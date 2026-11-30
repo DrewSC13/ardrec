@@ -112,7 +112,94 @@ R306_JOURNAL_BASE_SHA256 = 'd383c36bb6049338f999ea122722a151e8a893cb9061e1b17699
 R306_JOURNAL_CURRENT_SHA256 = '06b273b189c791c07ed8b49c7a149a94674959bd99e1da4c8f98322dabc511d7'
 
 
+# E3.7: exact software revision; historical evidence is not promoted.
+E3_7_NATIVE_PATH = 'src/ardrec/persistence/__init__.py'
+E3_7_NATIVE_BASE_SHA256 = 'cb6630101f80eb696486d2237ef6d2201160c00dd2a350c8c56f819a3d4ca5c5'
+E3_7_NATIVE_CURRENT_SHA256 = 'c8f42c751e6f7c36df8cdbea313b1861b37d4fc667109954292375bc1ba5ceb4'
+E3_7_SOURCE_SHA256 = {
+    'src/ardrec/persistence/generation_custody.py': '312ba869d4259ff4dad5713041d5c47a97fcf9f13fc767afed40bb02edc77afd',
+    'src/ardrec/persistence/tpm_nv_custody.py': '88bce68c621880b93fc63bc0e6e23113eea59fcd3ec01826d1c8b7ce853a4a94',
+    'tests/unit/test_custody_analytical_integration.py': 'c44a98268d2cfbbe189090011b623095818b86cce238e3651245187a5c924928',
+    'tests/unit/test_generation_custody.py': '0e7f0ef41eb6384155b359892a102827fc39653007c4684678fb8b3a9f5e54ab',
+    'tests/unit/test_native_generation_custody.py': '806c8c8120ee809bb088034da48c5a40ea41ad624d48198ff46851538e416950',
+    'tests/unit/test_tpm_nv_custody.py': 'd5d98fa8dd612331e663a6ed67ff74f57597bc271c65fc7e2632348eb867266a',
+}
+E3_7_TEST_IDS = frozenset({
+    'test_custody_analytical_integration.CustodyAnalyticalIntegrationTests.test_legacy_head_retains_format_and_reopens',
+    'test_custody_analytical_integration.CustodyAnalyticalIntegrationTests.test_marker_removal_does_not_downgrade_head',
+    'test_custody_analytical_integration.CustodyAnalyticalIntegrationTests.test_missing_pending_snapshot_blocks_extension',
+    'test_custody_analytical_integration.CustodyAnalyticalIntegrationTests.test_pending_analytical_publication_retry',
+    'test_custody_analytical_integration.CustodyAnalyticalIntegrationTests.test_pending_strict_publication_lost_ack',
+    'test_custody_analytical_integration.CustodyAnalyticalIntegrationTests.test_strict_counter_receipt_binding',
+    'test_custody_analytical_integration.CustodyAnalyticalIntegrationTests.test_structural_snapshot_binding_across_all_heads',
+    'test_custody_analytical_integration.CustodyAnalyticalIntegrationTests.test_wrong_snapshot_rejected_without_new_intent',
+    'test_generation_custody.GenerationCustodyTests.test_altered_intent',
+    'test_generation_custody.GenerationCustodyTests.test_concurrent_lock',
+    'test_generation_custody.GenerationCustodyTests.test_divergent_anchor',
+    'test_generation_custody.GenerationCustodyTests.test_failure_before_extend',
+    'test_generation_custody.GenerationCustodyTests.test_finalize_requires_observation',
+    'test_generation_custody.GenerationCustodyTests.test_formula',
+    'test_generation_custody.GenerationCustodyTests.test_genesis',
+    'test_generation_custody.GenerationCustodyTests.test_identity_drift',
+    'test_generation_custody.GenerationCustodyTests.test_lost_ack',
+    'test_generation_custody.GenerationCustodyTests.test_no_duplicate_extend',
+    'test_generation_custody.GenerationCustodyTests.test_no_hardware_backend',
+    'test_generation_custody.GenerationCustodyTests.test_no_overwrite_genesis',
+    'test_generation_custody.GenerationCustodyTests.test_no_second_pending',
+    'test_generation_custody.GenerationCustodyTests.test_pending_before_extend',
+    'test_generation_custody.GenerationCustodyTests.test_reject_head_reuse',
+    'test_generation_custody.GenerationCustodyTests.test_reject_wrong_sequence',
+    'test_generation_custody.GenerationCustodyTests.test_rollback_head',
+    'test_generation_custody.GenerationCustodyTests.test_rollback_ledger',
+    'test_generation_custody.GenerationCustodyTests.test_roundtrip',
+    'test_generation_custody.GenerationCustodyTests.test_second_event',
+    'test_generation_custody.GenerationCustodyTests.test_unanchored_head',
+    'test_native_generation_custody.NativeCustodyTests.test_all_head_updates_not_only_generations',
+    'test_native_generation_custody.NativeCustodyTests.test_corrupt_candidate_not_extended',
+    'test_native_generation_custody.NativeCustodyTests.test_genesis_orphan_without_intent_not_promoted',
+    'test_native_generation_custody.NativeCustodyTests.test_genesis_reopen_and_no_legacy_bypass',
+    'test_native_generation_custody.NativeCustodyTests.test_legacy_store_explicit_binding_not_allowed',
+    'test_native_generation_custody.NativeCustodyTests.test_native_writer_exclusion',
+    'test_native_generation_custody.NativeCustodyTests.test_pending_genesis_recovery',
+    'test_native_generation_custody.NativeCustodyTests.test_pending_retry_and_lost_ack',
+    'test_native_generation_custody.NativeCustodyTests.test_process_kill_after_extension',
+    'test_native_generation_custody.NativeCustodyTests.test_rollback_head_rejected',
+    'test_native_generation_custody.NativeCustodyTests.test_tampered_intent_not_extended',
+    'test_native_generation_custody.NativeCustodyTests.test_visible_head_before_finalize',
+    'test_native_generation_custody.NativeCustodyTests.test_wrong_expected_head_blocks_pending_recovery',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_digest_length',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_divergence',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_dynamic_name_and_static_pin',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_expected_no_repeat',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_forbidden_attributes',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_malformed_wire',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_native_intent_mismatch',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_previous_requires_review',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_public_changes_during_read',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_read_error_and_no_authority',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_required_attributes',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_unwritten_genesis',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_unwritten_non_genesis_rejected',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_unwritten_success_rejected',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_wire_exact',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_written_genesis_expected',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_written_genesis_zero_is_not_unwritten',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_wrong_algorithm',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_wrong_handle',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_wrong_name',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_wrong_pin',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_wrong_policy',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_wrong_size',
+    'test_tpm_nv_custody.TpmNvCustodyTests.test_wrong_type',
+})
+E3_7_TEST_MODULES = tuple(sorted({x.split('.')[0] for x in E3_7_TEST_IDS}))
+
+
 def reviewed_source_digest(path, historical_digest):
+    if path == E3_7_NATIVE_PATH:
+        require(historical_digest == E3_7_NATIVE_BASE_SHA256,
+                "Huella histórica E3.7 alterada")
+        return E3_7_NATIVE_CURRENT_SHA256
     if path == R306_JOURNAL_PATH:
         require(historical_digest == R306_JOURNAL_BASE_SHA256,
                 'Fuente R294 modificada: huella histórica R306 alterada')
@@ -526,9 +613,17 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
         and r294_observed == sorted(R294_TEST_IDS),
         "Metodos R294 ausentes, nuevos o renombrados",
     )
+    for path, digest in E3_7_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente E3.7 modificada: " + path)
+    e37_observed = sorted(x for x in observed
+                          if x.split(".")[0] in E3_7_TEST_MODULES)
+    require(len(E3_7_TEST_IDS) == 66 and e37_observed == sorted(E3_7_TEST_IDS),
+            "Metodos E3.7 ausentes, nuevos o renombrados")
     baseline = sorted(
         x for x in observed
-        if not x.startswith((TOOL_TEST + '.', R7_TEST_MODULE + '.',
+        if x.split(".")[0] not in E3_7_TEST_MODULES
+        and not x.startswith((TOOL_TEST + '.', R7_TEST_MODULE + '.',
                              R8_TEST_MODULE + '.', R236_TEST_MODULE + '.', R287_TEST_MODULE + '.', R294_TEST_MODULE + '.'))
     )
     declared = sorted(c['unittest_id'] for c in checks.values() if c['kind'] == 'PYTHON_UNIT')
@@ -607,6 +702,9 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     if check_note:require((root/NOTE).read_text()==render(registry), 'Markdown desactualizado respecto de JSON')
     return {'requirements':44,'system_criteria':27,'methodological_obligations':17,'algorithms':10,'invariants':15,
             'reference_oracles':51,'components':len(components),'baseline_python_tests':405,'baseline_rust_tests':73,'integration_scripts':7,
+            'e3_7_software_tests':len(e37_observed),
+            'e3_7_reviewed_source_count':len(E3_7_SOURCE_SHA256)+1,
+            'e3_7_hardware_freshness_accredited':False,
             'r294_journal_readback_tests':len(r294_observed),
             'r294_reviewed_source_count':len(R294_SOURCE_SHA256),
             'r287_archive_identity_tests':len(r287_observed),
