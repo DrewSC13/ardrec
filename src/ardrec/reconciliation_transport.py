@@ -5,6 +5,7 @@ import socket
 import time
 
 from ardrec.peer_identity import PeerError, authenticate_peer
+from ardrec.live_peer import LivePeerGuard
 from ardrec.messages import MessageError, decode_message, encode_message
 from ardrec.reconciliation import ReconciliationError, complete_query, inspect_recovery
 from ardrec.transport import FrameError, read_frame, write_frame
@@ -49,7 +50,7 @@ def _message(stream):
     return raw, message
 
 
-def exchange_query(store, connection, *, expected_peer=None, timeout=10.0):
+def exchange_query(store, connection, *, expected_peer=None, timeout=10.0, _live_peer=None):
     """Consumir y cerrar el socket; confirmar únicamente una respuesta completa.
 
     El llamador fija expected_peer desde su política y proporciona un socket exclusivo.
@@ -66,11 +67,17 @@ def exchange_query(store, connection, *, expected_peer=None, timeout=10.0):
         if type(timeout) not in (int, float) or not 0 < timeout <= 60 or not math.isfinite(timeout):
             raise ExchangeError("invalid_timeout")
         authenticate_peer(connection, expected_peer)
+        if _live_peer is not None:
+            if type(_live_peer) is not LivePeerGuard:
+                raise ExchangeError("live_peer_required")
+            _live_peer.begin(connection)
         stream = _DeadlineStream(connection, time.monotonic() + timeout)
         decision = inspect_recovery(store)
         if decision.action != "QUERY_INCOMPLETE" or decision.open_query is None:
             raise ExchangeError("open_query_required")
         query = decision.open_query
+        if _live_peer is not None:
+            _live_peer.bind_query(connection, store, query)
         # El medio cierre delimita una consulta; cualquier byte adicional se rechaza.
         write_frame(stream, query.decode("utf-8"))
         connection.shutdown(socket.SHUT_WR)
@@ -84,6 +91,9 @@ def exchange_query(store, connection, *, expected_peer=None, timeout=10.0):
             raise ExchangeError("trailing_bytes")
         stream.remaining()
         # La correlación y la publicación durable se realizan juntas, después del EOF.
+        if _live_peer is not None:
+            _live_peer.bind_query(connection, store, query)
+            stream.remaining()
         return complete_query(store, query, response, result=result)
     except PeerError as error:
         raise ExchangeError(error.code) from error
@@ -95,3 +105,13 @@ def exchange_query(store, connection, *, expected_peer=None, timeout=10.0):
         raise ExchangeError("invalid_response") from error
     finally:
         connection.close()
+
+
+def exchange_verified_query(store, connection, *, live_peer, timeout=10.0):
+    """Strict local reconciliation; a live guard is mandatory, never dispatch authority."""
+    if type(live_peer) is not LivePeerGuard:
+        if isinstance(connection, socket.socket):
+            connection.close()
+        raise ExchangeError("live_peer_required")
+    return exchange_query(store, connection, expected_peer=live_peer.expected_peer,
+                          timeout=timeout, _live_peer=live_peer)
