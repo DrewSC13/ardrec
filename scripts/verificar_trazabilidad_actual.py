@@ -116,6 +116,8 @@ R306_JOURNAL_CURRENT_SHA256 = '06b273b189c791c07ed8b49c7a149a94674959bd99e1da4c8
 E3_7_NATIVE_PATH = 'src/ardrec/persistence/__init__.py'
 E3_7_NATIVE_BASE_SHA256 = 'cb6630101f80eb696486d2237ef6d2201160c00dd2a350c8c56f819a3d4ca5c5'
 E3_7_NATIVE_CURRENT_SHA256 = 'c8f42c751e6f7c36df8cdbea313b1861b37d4fc667109954292375bc1ba5ceb4'
+AL06_NATIVE_CURRENT_SHA256 = '5c1d9a706ed31e01f095cbac693988174b9ae654fca91b63e7895035fbe5ded9'
+AL06_SOURCE_SHA256 = {'lab/tests/test_al06_native_consumers.py': 'fdf971f730ceb1e6ed7176c41042cbb572c065435159989249d293cdc770b909', 'lab/tests/test_al06_native_semantics.py': '4cc3475eef2bb8e93b2e1841140b1b7e057b0bfb2ad5dc708ed909460e963334', 'lab/tests/test_al06_review_semantics.py': '9d38061352427e4844a737d54ba5dc903a32287cf579d798dd812817ca55a863', 'lab/tests/test_al06_semantic_publication.py': '6167872f4235e0de1afc8f842df50ccbc7725926216a466a8a552b96b47c2d60', 'src/ardrec/coordination/analytical_semantic_contract.py': '5f67e42498d8e245a130af1076180faf7eb1ae457783d3250736b153bd70322f', 'src/ardrec/coordination/durable_source_guards.py': '421432c11a38517eb35b850b4c74bf369237d94730696891ac4d99d544c54dd6', 'src/ardrec/coordination/e3_analytical_state_contract.py': 'f15eae3aa6e8322ed93da34ed9a6202f8b774ca56af446ba99942b21113bc8d2', 'src/ardrec/coordination/native_analytical_consumers.py': 'fda6849d79332e5638f65a7be6babd001e16b31e76606b075787d873656ab5c7', 'src/ardrec/coordination/native_analytical_contract.py': 'f2bf75776592f39f7516d67b9f63d893a138cfe65a0f9c58e71e286e82a74085'}
 E3_7_SOURCE_SHA256 = {
     'src/ardrec/persistence/generation_custody.py': '312ba869d4259ff4dad5713041d5c47a97fcf9f13fc767afed40bb02edc77afd',
     'src/ardrec/persistence/tpm_nv_custody.py': '88bce68c621880b93fc63bc0e6e23113eea59fcd3ec01826d1c8b7ce853a4a94',
@@ -199,7 +201,7 @@ def reviewed_source_digest(path, historical_digest):
     if path == E3_7_NATIVE_PATH:
         require(historical_digest == E3_7_NATIVE_BASE_SHA256,
                 "Huella histórica E3.7 alterada")
-        return E3_7_NATIVE_CURRENT_SHA256
+        return AL06_NATIVE_CURRENT_SHA256
     if path == R306_JOURNAL_PATH:
         require(historical_digest == R306_JOURNAL_BASE_SHA256,
                 'Fuente R294 modificada: huella histórica R306 alterada')
@@ -616,6 +618,9 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     for path, digest in E3_7_SOURCE_SHA256.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 "Fuente E3.7 modificada: " + path)
+    for path, digest in AL06_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06 modificada: " + path)
     e37_observed = sorted(x for x in observed
                           if x.split(".")[0] in E3_7_TEST_MODULES)
     require(len(E3_7_TEST_IDS) == 66 and e37_observed == sorted(E3_7_TEST_IDS),

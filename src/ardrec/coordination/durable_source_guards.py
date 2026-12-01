@@ -96,6 +96,9 @@ def inspect(
     expected_head,
     archive_path=None,
     expected_snapshot=None,
+    semantic_sources=None,
+    expected_semantic_source_sha256=None,
+    custody=None,
 ):
     """Read/replay a pinned native state under existing storage locks.
 
@@ -131,6 +134,9 @@ def inspect(
                 configuration_sha256=configuration_sha256,
                 expected_head=expected_head,
                 analytical_archive=archive,
+                semantic_sources=semantic_sources,
+                expected_semantic_source_sha256=expected_semantic_source_sha256,
+                custody=custody,
             )
         )
 
@@ -166,6 +172,16 @@ def inspect(
             )
 
             snapshot_mode = store.analytical_validation
+
+        semantic = None
+        if snapshot_mode == "native_semantics_v1":
+            from ardrec.coordination.native_analytical_consumers import consume
+            semantic = consume(store, expected_head=expected_head,
+                               expected_snapshot=expected_snapshot,
+                               expected_source=expected_semantic_source_sha256)
+        semantic_units = {} if semantic is None else {
+            row["service_scenario_id"]: row for row in semantic["services"]
+        }
 
         confirmed = {
             item.service_scenario_id: item
@@ -255,7 +271,8 @@ def inspect(
             original = confirmed[sid]
             candidate = current[sid]
 
-            counters = counter_payload(state, sid)
+            counters = (counter_payload(state, sid) if semantic is None else
+                        semantic_units[sid]["execution_counters"])
 
             executions = sum(
                 case["confirmed_executions"]
@@ -286,13 +303,13 @@ def inspect(
                     Truth.FALSO.value
                 )
 
-            closure = ordinary_closure.evaluate(
+            closure = (ordinary_closure.evaluate(
                 facts=closure_facts,
                 history=[],
                 executions=executions,
                 budget=None,
                 phase=original.phase.value,
-            )
+            ) if semantic is None else semantic_units[sid]["closure"])
 
             ordinary_closure.verify(closure)
 
@@ -363,6 +380,8 @@ def inspect(
             "STATE_CHANGED_DURING_DIAGNOSTIC",
         )
 
+        if semantic is not None:
+            report["semantic_consumers"] = semantic
         report["sha256"] = digest(report)
 
         return report

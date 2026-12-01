@@ -94,6 +94,65 @@ jobs:
           print("E3_REGRESSIONS=64/64")
           PYE3
 
+      - name: AL-06 source-replayed review semantics / Semantica de revision analitica
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYAL06'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_review_semantics.py")
+          if loader.errors or suite.countTestCases() != 22:
+              raise SystemExit("AL06_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 22):
+              raise SystemExit("AL06_REVIEW_SEMANTICS_FAIL")
+          print("AL06_REVIEW_SEMANTICS=22/22")
+          PYAL06
+
+      - name: AL-06 native candidate semantics / Semantica nativa
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06N'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_native_semantics.py")
+          if loader.errors or suite.countTestCases() != 26:
+              raise SystemExit("AL06_NATIVE_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 26):
+              raise SystemExit("AL06_NATIVE_SEMANTICS_FAIL")
+          print("AL06_NATIVE_SEMANTICS=26/26")
+          PYAL06N
+
+      - name: AL-06 native transactional publication / Publicacion semantica transaccional
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06T'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_semantic_publication.py")
+          if loader.errors or suite.countTestCases() != 18:
+              raise SystemExit("AL06_TRANSACTION_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 18):
+              raise SystemExit("AL06_TRANSACTION_FAIL")
+          print("AL06_TRANSACTION=18/18")
+          PYAL06T
+
+      - name: AL-06 native semantic consumers / Consumidores semanticos nativos
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06C'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_native_consumers.py")
+          if loader.errors or suite.countTestCases() != 16:
+              raise SystemExit("AL06_CONSUMERS_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 16
+                  or result.skipped or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit("AL06_CONSUMERS_FAIL")
+          print("AL06_CONSUMERS=16/16")
+          PYAL06C
       - name: R189-F1-F4 portable regressions / Regresiones portables monousuario
         run: PYTHONPATH=src:lab/tests python3 -B scripts/verificar_regresiones_r189.py --mode portable
       - name: Descubrir y ejecutar R50-A R51 / Discover and run R50-A R51
