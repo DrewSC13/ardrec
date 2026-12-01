@@ -17,6 +17,7 @@ from ardrec.analytical_references import (
 from ardrec.analytics.exact_preview import digest
 from ardrec.coordination import (
     complete_analytical_review as complete,
+    analytical_semantic_contract as semantics,
     e3_characterization_contract as characterization,
     e3_evidence_chain as evidence,
     integrated_analytical_cycle as cycle,
@@ -371,6 +372,14 @@ def prepare(store, char, char_pin, chain, chain_pin, char_kwargs, sources, sourc
         current = _enrich(
             candidate, service, char, chain, trajectory, index, char_pin, chain_pin
         )
+        # Reconstruct the expected seven loads from the verified producers.
+        semantics.validate_generation(
+            current[0], current[3], base_projections=candidate[0],
+            base_references=candidate[3],
+            expected_binding=_binding(char, chain, service["service_scenario_id"], char_pin, chain_pin),
+            expected_native={role: _role_data(role, service, char, chain, trajectory, index)
+                             for role in ROLES},
+        )
         if previous is not None:
             check_frozen_compatibility(previous[0][0], current[0][0])
         generations.append(current)
@@ -455,6 +464,7 @@ def recover(archive_path, receipt, *args):
                  and recovered.projections == projections
                  and recovered.references == references,
                  "E3_6_ARCHIVE_SEMANTIC_MISMATCH")
+            semantics.verify_recovered(recovered, projections, references)
             payloads = {}
             for raw in recovered.references.object_bytes:
                 obj = decode(raw)

@@ -29,7 +29,45 @@ MAX_RECORDS = 100_000
 INITIALIZATIONS = {"initialize", "initialize_analytical_v1", "initialize_analytical_counters_v1"}
 PUBLICATIONS = {"publish", "publish_analytical_v1", "publish_analytical_counters_v1"}
 COUNTER_OPERATIONS = {"initialize_analytical_counters_v1", "publish_analytical_counters_v1"}
+SEMANTIC_OPERATIONS = {"initialize_analytical_semantics_v1", "publish_analytical_semantics_v1"}
+INITIALIZATIONS |= {"initialize_analytical_semantics_v1"}
+PUBLICATIONS |= {"publish_analytical_semantics_v1"}
+COUNTER_OPERATIONS |= SEMANTIC_OPERATIONS
 ANALYTICAL_OPERATIONS = {"initialize_analytical_v1", "publish_analytical_v1"} | COUNTER_OPERATIONS
+
+
+def _semantic_context(sources, pin):
+    require((sources is None) == (pin is None), "semantic_sources_pin_pair_required")
+    if sources is None:
+        return None
+    require(type(sources) is dict and set(sources) == {
+        "rules", "initial", "dependencies", "controls", "binding",
+        "expected_binding_sha256", "catalog", "expected_catalog_sha256",
+    }, "semantic_sources_invalid")
+    _hash(pin)
+    return deepcopy(sources), pin
+
+
+def _load_semantic(archive, sha, state, context, source_pin, previous=None):
+    # Import lazily: the documentary producer itself imports persistence.
+    from ardrec.coordination.native_analytical_contract import verify_recovered
+    require(context is not None, "semantic_sources_required")
+    sources, pin = context
+    _hash(source_pin)
+    require(pin == source_pin, "semantic_source_pin_mismatch")
+    snapshot = _load_analytical(archive, sha, state, previous, counters=True)
+    candidate = verify_recovered(snapshot, state, expected_snapshot_sha256=sha, **sources)
+    require(candidate.source_sha256 == pin, "semantic_source_pin_mismatch")
+    require(candidate.complete_catalog is True, "semantic_catalog_incomplete")
+    return snapshot
+
+
+def _argument_fields(operation, names):
+    if operation in ANALYTICAL_OPERATIONS:
+        names = (*names, "snapshot_sha256")
+    if operation in SEMANTIC_OPERATIONS:
+        names = (*names, "semantic_source_sha256")
+    return names
 
 
 def _load_analytical(archive, sha, state, previous=None, *, counters=False):
@@ -57,7 +95,10 @@ def _generation_value(operation, previous, state, args):
     value = {"format": FORMAT, "previous": previous, "state": pack(state)}
     if operation in ANALYTICAL_OPERATIONS:
         value["analytical_snapshot_sha256"] = args["snapshot_sha256"]
-    if operation in COUNTER_OPERATIONS:
+    if operation in SEMANTIC_OPERATIONS:
+        value["analytical_validation"] = "native_semantics_v1"
+        value["semantic_source_sha256"] = args["semantic_source_sha256"]
+    elif operation in COUNTER_OPERATIONS:
         value["analytical_validation"] = "execution_counters_v1"
     return value
 
@@ -119,7 +160,9 @@ def _publish(state, expected_generation, reference, event):
 def _reduce(state, operation, args):
     require(type(operation) is str and type(args) is dict, "operation_invalid")
     if operation in INITIALIZATIONS:
-        exact_fields(args, ("state", "snapshot_sha256") if operation in ANALYTICAL_OPERATIONS else ("state",))
+        exact_fields(args, _argument_fields(operation, ("state",)))
+        if operation in SEMANTIC_OPERATIONS:
+            _hash(args["semantic_source_sha256"])
         if operation in ANALYTICAL_OPERATIONS:
             _hash(args["snapshot_sha256"])
         require(state is None, "duplicate_initialization")
@@ -144,7 +187,9 @@ def _reduce(state, operation, args):
         return transition_service(state, **args)
     if operation in PUBLICATIONS:
         names = ("expected_generation", "reference", "event")
-        exact_fields(args, (*names, "snapshot_sha256") if operation in ANALYTICAL_OPERATIONS else names)
+        exact_fields(args, _argument_fields(operation, names))
+        if operation in SEMANTIC_OPERATIONS:
+            _hash(args["semantic_source_sha256"])
         if operation in ANALYTICAL_OPERATIONS:
             _hash(args["snapshot_sha256"])
         return _publish(state, **{name: args[name] for name in names})
@@ -161,7 +206,7 @@ class DurableStore:
         raise TypeError("Usar DurableStore.create u open")
 
     @classmethod
-    def _session(cls, path, record_id, configuration_sha256, creating, fault, analytical_archive, custody):
+    def _session(cls, path, record_id, configuration_sha256, creating, fault, analytical_archive, custody, semantic_context=None):
         _id(record_id)
         _hash(configuration_sha256)
         self = object.__new__(cls)
@@ -181,6 +226,9 @@ class DurableStore:
         self._analytical_archive = analytical_archive
         self._analytical_snapshot_sha256 = None
         self._counter_validation = False
+        self._semantic_context = semantic_context
+        self._semantic_state = None
+        self._semantic_source_sha256 = None
         self._custody = custody
         try:
             # Abrir cada componente sin seguir enlaces, conservando descriptores propios.
@@ -237,19 +285,28 @@ class DurableStore:
 
     @classmethod
     def create(cls, path, initial, *, fault=None, analytical_archive=None, snapshot_sha256=None,
-               validate_counters=False, custody=None):
+               validate_counters=False, custody=None, semantic_sources=None,
+               expected_semantic_source_sha256=None):
         initial = _initial(initial)
         require(type(validate_counters) is bool, "counter_mode_invalid")
-        require(not validate_counters or snapshot_sha256 is not None, "analytical_anchor_required")
-        if snapshot_sha256 is not None:
+        semantic = _semantic_context(semantic_sources, expected_semantic_source_sha256)
+        require(semantic is None or not validate_counters, "semantic_mode_ambiguous")
+        require(not (validate_counters or semantic is not None) or snapshot_sha256 is not None,
+                "analytical_anchor_required")
+        if semantic is not None:
+            _load_semantic(analytical_archive, snapshot_sha256, initial, semantic, semantic[1])
+        elif snapshot_sha256 is not None:
             _load_analytical(analytical_archive, snapshot_sha256, initial, counters=validate_counters)
         self = cls._session(path, initial.confirmed.record_id,
-                            initial.confirmed.configuration_sha256, True, fault, analytical_archive, custody)
+                            initial.confirmed.configuration_sha256, True, fault, analytical_archive, custody, semantic)
         try:
             operation, args = "initialize", {"state": initial}
             if snapshot_sha256 is not None:
                 operation = "initialize_analytical_counters_v1" if validate_counters else "initialize_analytical_v1"
                 args["snapshot_sha256"] = snapshot_sha256
+                if semantic is not None:
+                    operation = "initialize_analytical_semantics_v1"
+                    args["semantic_source_sha256"] = semantic[1]
             self._commit(operation, args)
             return self
         except BaseException:
@@ -257,8 +314,10 @@ class DurableStore:
             raise
 
     @classmethod
-    def open(cls, path, *, record_id, configuration_sha256, expected_head=None, fault=None, analytical_archive=None, custody=None):
-        self = cls._session(path, record_id, configuration_sha256, False, fault, analytical_archive, custody)
+    def open(cls, path, *, record_id, configuration_sha256, expected_head=None, fault=None, analytical_archive=None,
+             custody=None, semantic_sources=None, expected_semantic_source_sha256=None):
+        semantic = _semantic_context(semantic_sources, expected_semantic_source_sha256)
+        self = cls._session(path, record_id, configuration_sha256, False, fault, analytical_archive, custody, semantic)
         try:
             self._recover(expected_head)
             return self
@@ -354,11 +413,23 @@ class DurableStore:
                     require(self._custody.inspect(digest(self._head_raw)) == "SIMULATED_MATCH",
                             "custody_not_finalized")
             if self._analytical_snapshot_sha256 is not None:
-                _load_analytical(self._analytical_archive, self._analytical_snapshot_sha256, self._state,
-                                 counters=self._counter_validation)
+                self._validated_analytical()
         except BaseException:
             self._poisoned = True
             raise
+
+    def _validated_analytical(self):
+        if self._semantic_state is not None:
+            # Reconstruct the state at publication, not pending changes in HEAD.
+            from ardrec.analytical_references import check_operational_alignment
+            from ardrec.analytical_counters import check_execution_counters
+            snapshot = _load_semantic(self._analytical_archive, self._analytical_snapshot_sha256,
+                self._semantic_state, self._semantic_context, self._semantic_source_sha256)
+            check_operational_alignment(snapshot.projections, self._state)
+            check_execution_counters(snapshot, self._state)
+            return snapshot
+        return _load_analytical(self._analytical_archive, self._analytical_snapshot_sha256,
+                                self._state, counters=self._counter_validation)
 
     def _temp(self, folder, raw, label):
         name = ".pending-" + uuid.uuid4().hex
@@ -411,13 +482,19 @@ class DurableStore:
                 "analytical_anchor_required")
         require(not (self._counter_validation and operation in PUBLICATIONS
                      and operation not in COUNTER_OPERATIONS), "counter_validation_required")
+        require(not (self._semantic_state is not None and operation in PUBLICATIONS
+                     and operation not in SEMANTIC_OPERATIONS), "semantic_validation_required")
+        require(operation != "publish_analytical_semantics_v1" or self._semantic_state is not None,
+                "semantic_initialization_required")
         new_state = _reduce(self._state, operation, args)
         if operation in ANALYTICAL_OPERATIONS:
-            previous = (None if self._analytical_snapshot_sha256 is None else
-                        _load_analytical(self._analytical_archive, self._analytical_snapshot_sha256, self._state,
-                                 counters=self._counter_validation))
-            _load_analytical(self._analytical_archive, args["snapshot_sha256"], new_state, previous,
-                             counters=operation in COUNTER_OPERATIONS)
+            previous = (None if self._analytical_snapshot_sha256 is None else self._validated_analytical())
+            if operation in SEMANTIC_OPERATIONS:
+                _load_semantic(self._analytical_archive, args["snapshot_sha256"], new_state,
+                               self._semantic_context, args["semantic_source_sha256"], previous)
+            else:
+                _load_analytical(self._analytical_archive, args["snapshot_sha256"], new_state, previous,
+                                 counters=operation in COUNTER_OPERATIONS)
         # Revalidar antes de escribir; mantener la reducción histórica congelada.
         if operation not in {"uncertain", "finish"}:
             audit_current(new_state, queries)
@@ -471,6 +548,9 @@ class DurableStore:
             if operation in ANALYTICAL_OPERATIONS:
                 self._analytical_snapshot_sha256 = args["snapshot_sha256"]
                 self._counter_validation = operation in COUNTER_OPERATIONS
+                if operation in SEMANTIC_OPERATIONS:
+                    self._semantic_state = new_state
+                    self._semantic_source_sha256 = args["semantic_source_sha256"]
             if operation in INITIALIZATIONS:
                 self._generation_refs = {new_state.confirmed.generation_reference}
             elif operation in PUBLICATIONS:
@@ -542,6 +622,7 @@ class DurableStore:
         queries = {}
         analytical = None
         counter_validation = False
+        semantic_state, semantic_pin = None, None
         replayed_custody = []
         previous_head = None
         for event, journal_sha in zip(reversed(chain), reversed(journal_shas), strict=True):
@@ -551,11 +632,23 @@ class DurableStore:
                     "analytical_anchor_required")
             require(not (counter_validation and event["operation"] in PUBLICATIONS
                          and event["operation"] not in COUNTER_OPERATIONS), "counter_validation_required")
-            state = _reduce(state, event["operation"], args)
-            if event["operation"] in ANALYTICAL_OPERATIONS:
-                counter_validation = event["operation"] in COUNTER_OPERATIONS
-                analytical = _load_analytical(self._analytical_archive, args["snapshot_sha256"], state, analytical,
-                                              counters=counter_validation)
+            operation = event["operation"]
+            require(not (semantic_state is not None and operation in PUBLICATIONS
+                         and operation not in SEMANTIC_OPERATIONS), "semantic_validation_required")
+            require(operation != "publish_analytical_semantics_v1" or semantic_state is not None,
+                    "semantic_initialization_required")
+            state = _reduce(state, operation, args)
+            if operation in ANALYTICAL_OPERATIONS:
+                counter_validation = operation in COUNTER_OPERATIONS
+                if operation in SEMANTIC_OPERATIONS:
+                    pin = args["semantic_source_sha256"]
+                    require(semantic_pin is None or pin == semantic_pin, "semantic_source_pin_mismatch")
+                    analytical = _load_semantic(self._analytical_archive, args["snapshot_sha256"], state,
+                                                self._semantic_context, pin, analytical)
+                    semantic_state, semantic_pin = state, pin
+                else:
+                    analytical = _load_analytical(self._analytical_archive, args["snapshot_sha256"], state, analytical,
+                                                  counters=counter_validation)
             require(digest(canonical(pack(state))) == event["state_sha256"], "replay_mismatch")
             if event["operation"] in INITIALIZATIONS | PUBLICATIONS:
                 value = self._object("generations", event["generation_digest"])
@@ -578,6 +671,12 @@ class DurableStore:
                 and state.confirmed.configuration_sha256 == self._configuration
                 and state.confirmed.generation == head["generation"]
                 and gen == head["generation_digest"], "authority_mismatch")
+        require((semantic_state is None) == (self._semantic_context is None), "semantic_mode_mismatch")
+        if semantic_state is not None:
+            from ardrec.analytical_references import check_operational_alignment
+            from ardrec.analytical_counters import check_execution_counters
+            check_operational_alignment(analytical.projections, state)
+            check_execution_counters(analytical, state)
         if self._custody is not None:
             require(replayed_custody == custody_events and previous_head == digest(raw), "custody_replay_mismatch")
             if custody_status != "SIMULATED_MATCH":
@@ -606,6 +705,7 @@ class DurableStore:
         self._queries = queries
         self._analytical_snapshot_sha256 = None if analytical is None else analytical.snapshot_sha256
         self._counter_validation = counter_validation
+        self._semantic_state, self._semantic_source_sha256 = semantic_state, semantic_pin
         self._check()
 
     @property
@@ -635,8 +735,7 @@ class DurableStore:
         if self._analytical_snapshot_sha256 is None:
             return None
         try:
-            return _load_analytical(self._analytical_archive, self._analytical_snapshot_sha256, self._state,
-                                 counters=self._counter_validation)
+            return self._validated_analytical()
         except BaseException:
             self._poisoned = True
             raise
@@ -704,7 +803,36 @@ class DurableStore:
     def analytical_validation(self):
         """Alcance efectivo, conservado después de abrir y reproducir el diario."""
         self._check()
+        if self._semantic_state is not None:
+            return "native_semantics_v1"
         return "execution_counters_v1" if self._counter_validation else "structural_only"
+
+    @property
+    def analytical_source_sha256(self):
+        self._check()
+        return self._semantic_source_sha256
+
+    def preview_analytical_semantics(self, *, expected_generation, reference, event):
+        """Pure candidate for this native publication; no archive or HEAD write."""
+        self._check()
+        require(self._semantic_state is not None, "semantic_initialization_required")
+        from ardrec.coordination.native_analytical_contract import build_candidate
+        require(reference not in self._generation_refs, "generation_reference_reused")
+        candidate_state = _publish(self._state, expected_generation, reference, event)
+        sources, pin = self._semantic_context
+        candidate = build_candidate(candidate_state, **sources)
+        require(candidate.source_sha256 == pin and candidate.complete_catalog is True,
+                "semantic_candidate_source_invalid")
+        return candidate
+
+    def publish_analytical_semantics(self, *, expected_generation, reference, event, snapshot_sha256):
+        """Publish a preinstalled, source-replayed snapshot with the native receipt."""
+        self._check()
+        require(self._semantic_state is not None, "semantic_initialization_required")
+        return self._commit("publish_analytical_semantics_v1", {
+            "expected_generation": expected_generation, "reference": reference,
+            "event": event, "snapshot_sha256": snapshot_sha256,
+            "semantic_source_sha256": self._semantic_source_sha256})
 
     def publish_analytical_counters(self, *, expected_generation, reference, event, snapshot_sha256):
         """Anclar y verificar contadores desde los recibos de la generación candidata."""
