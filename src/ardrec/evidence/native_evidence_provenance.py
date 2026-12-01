@@ -242,6 +242,8 @@ def build(
     expected_head,
     archive_path=None,
     expected_snapshot=None,
+    semantic_sources=None,
+    expected_semantic_source_sha256=None,
 ):
 
     catalog, bindings = validate_catalog(
@@ -278,6 +280,8 @@ def build(
                     catalog["configuration_sha256"],
                 expected_head=expected_head,
                 analytical_archive=archive,
+                semantic_sources=semantic_sources,
+                expected_semantic_source_sha256=expected_semantic_source_sha256,
             )
         )
 

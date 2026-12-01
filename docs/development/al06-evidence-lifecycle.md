@@ -1,0 +1,9 @@
+# AL-06-0007 — Admisión documental y ciclo de revisiones A6 / Documentary evidence lifecycle
+
+El consumidor reconstruye la cadena E3/R360–R363 desde el almacén nativo y los soportes retenidos, con huellas esperadas de catálogo, cadena y política. Se amplía la lectura R360/E3 para recibir las fuentes de `native_semantics_v1`; se mantienen las firmas y comportamientos de los almacenes históricos. Esta extensión no abre almacenes con custodia simulada ni acredita vigencia física.
+
+Cada intento incorporado y revisable produce una identidad de recibo y una identidad de revisión separadas. Las condiciones se enumeran desde el catálogo, incluso cuando no tienen recibos. Se distingue coincidencia documental, discrepancia, contradicción, falta de material y ausencia de comparador. La política de edad generacional es explícita y fijada por huella; no equivale a segundos ni al criterio físico de vigencia de la tesis. No se asigna una edad predeterminada.
+
+Una condición sin revisión admisible mantiene ND. Las revisiones documentales equivalentes se seleccionan determinísticamente; las discrepancias o perfiles incompatibles bloquean la selección. La selección documental no es una revisión técnica activa. Una revisión caducada no aporta muestras ni valores. No se permite sustituir el riesgo por cero. El informe se reconstruye para verificarlo, no se acepta sólo por SHA-256.
+
+La salida es un contrato de lectura A6, no una publicación A9: se mantiene `native_semantics_v1` sin cambios. Faltan la autoridad física de los soportes, vigencia temporal, parámetros efectivos acreditados y clasificación técnica positiva/negativa; el perfil técnico posterior deberá incorporar esas fuentes y sus consumidores con una versión diferenciada. No se realiza despacho, provisión TPM ni admisión experimental.
