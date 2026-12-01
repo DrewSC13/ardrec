@@ -58,6 +58,33 @@ pub fn serve_query(
     timeout: Duration,
     expected_peer: PeerIdentity,
 ) -> io::Result<()> {
+    serve_query_checked(
+        journal,
+        connection,
+        response_id,
+        created_at,
+        timeout,
+        expected_peer,
+        |_, _| Ok(()),
+    )
+}
+
+/// Strict reconciliation with a local process/context check before journal access.
+/// The callback receives the exact canonical query before answering; it is also
+/// invoked before reading and after the durable answer, before sending bytes.
+#[allow(clippy::too_many_arguments)]
+pub fn serve_query_checked<F>(
+    journal: &mut TechnicalJournal,
+    connection: UnixStream,
+    response_id: &str,
+    created_at: &str,
+    timeout: Duration,
+    expected_peer: PeerIdentity,
+    mut check: F,
+) -> io::Result<()>
+where
+    F: FnMut(&UnixStream, Option<&[u8]>) -> io::Result<()>,
+{
     if timeout.is_zero() || timeout > Duration::from_secs(60) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -65,6 +92,7 @@ pub fn serve_query(
         ));
     }
     authenticate_peer(&connection, expected_peer)?;
+    check(&connection, None)?;
     connection.set_nonblocking(false)?;
     let mut stream = DeadlineStream {
         stream: connection,
@@ -84,9 +112,12 @@ pub fn serve_query(
         return Err(invalid("Bytes posteriores a la consulta"));
     }
     stream.remaining()?;
+    check(&stream.stream, Some(raw.as_bytes()))?;
+    stream.remaining()?;
     let answer = journal
         .answer(raw.as_bytes(), response_id, created_at)
         .map_err(io::Error::other)?;
+    check(&stream.stream, None)?;
     // answer confirma el registro durable antes de entregar el primer byte.
     write_frame(
         &mut stream,

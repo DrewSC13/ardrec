@@ -183,6 +183,21 @@ jobs:
           print("AL06_A7_NATIVE_REVIEW=14/14")
           PYAL06A7
 
+      - name: AL-07 live kernel peer and strict reconciliation / Identidad efectiva y conciliacion
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL07LIVE'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al07_live_peer.py")
+          if loader.errors or suite.countTestCases() != 20:
+              raise SystemExit("AL07_LIVE_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 20):
+              raise SystemExit("AL07_LIVE_FAIL")
+          print("AL07_LIVE_PEER=20/20")
+          PYAL07LIVE
+
       - name: R189-F1-F4 portable regressions / Regresiones portables monousuario
         run: PYTHONPATH=src:lab/tests python3 -B scripts/verificar_regresiones_r189.py --mode portable
       - name: Descubrir y ejecutar R50-A R51 / Discover and run R50-A R51
@@ -1993,6 +2008,22 @@ jobs:
 
       - name: Verificar identidad del par / Verify peer identity
         run: python3 scripts/verificar_identidad_par.py
+
+      - name: AL-07 supervised Rust child reconciliation / Conciliacion supervisada Rust
+        run: |
+          cargo build --locked --offline --package ardrec-executor --example journal_probe --example al07_reconciliation_worker
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL07SUP'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al07_supervised_reconciliation.py")
+          if loader.errors or suite.countTestCases() != 10:
+              raise SystemExit("AL07_SUPERVISOR_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 10):
+              raise SystemExit("AL07_SUPERVISOR_FAIL")
+          print("AL07_SUPERVISED_RECONCILIATION=10/10")
+          PYAL07SUP
 
       - name: Comparar Python-Rust P8 R7 / Compare P8 R7 deny-only diagnostics
         run: |

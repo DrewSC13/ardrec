@@ -197,7 +197,20 @@ E3_7_TEST_IDS = frozenset({
 E3_7_TEST_MODULES = tuple(sorted({x.split('.')[0] for x in E3_7_TEST_IDS}))
 
 
+AL07_SOURCE_SHA256 = {'crates/ardrec-executor/examples/al07_reconciliation_worker.rs': 'c85b6adad1e70b00734e90687fe095b23a321d6b3a9defae697ac5b0e271e89c', 'crates/ardrec-executor/src/reconciliation_transport.rs': '215308f9a34374b8100237c84c4e9368d83fd7a08e2a0116e9e5a654b467bf64', 'lab/tests/test_al07_live_peer.py': '79e8347053b23fd37e0b45fe3f634a8eb38c2f7d6976f596f051f66b967de5d0', 'lab/tests/test_al07_supervised_reconciliation.py': 'b68816a5da834b8f51fb847bb1cfc684a5f0949b264f4e6506c15c24a06795c6', 'src/ardrec/live_peer.py': 'e992eda4357a63016533c413ec653b4fe266ea2f40237c92b67b950a02df0503', 'src/ardrec/reconciliation_transport.py': '9a4aefa1647dd686ae8b92d42739c21fa47278e4b3616ef6b620c9f5bf12ec9a', 'src/ardrec/supervised_reconciliation.py': 'c4680baa4be89473b5a0bad50470586e64113d6d8c167e0ab17d2b4672604f59'}
+AL07_TRANSPORT_BASE_SHA256 = "5a4736e67dd50a51d04ba6adbe310e2da361f8283e4dab8bdb9d486bbefea96d"
+
+
+AL07_RUST_TRANSPORT_BASE_SHA256 = '2b88aa3dfbc692557a9f712d3efab9171996f8023674f3b4ac13b996bcc05401'
+
+
 def reviewed_source_digest(path, historical_digest):
+    if path == 'crates/ardrec-executor/src/reconciliation_transport.rs':
+        require(historical_digest == AL07_RUST_TRANSPORT_BASE_SHA256, 'Huella historica Rust AL-07 alterada')
+        return AL07_SOURCE_SHA256[path]
+    if path == "src/ardrec/reconciliation_transport.py":
+        require(historical_digest == AL07_TRANSPORT_BASE_SHA256, "Huella historica AL-07 alterada")
+        return AL07_SOURCE_SHA256[path]
     if path == E3_7_NATIVE_PATH:
         require(historical_digest == E3_7_NATIVE_BASE_SHA256,
                 "Huella histórica E3.7 alterada")
@@ -621,6 +634,9 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     for path, digest in AL06_SOURCE_SHA256.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 "Fuente AL-06 modificada: " + path)
+    for path, digest in AL07_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-07 modificada: " + path)
     e37_observed = sorted(x for x in observed
                           if x.split(".")[0] in E3_7_TEST_MODULES)
     require(len(E3_7_TEST_IDS) == 66 and e37_observed == sorted(E3_7_TEST_IDS),
