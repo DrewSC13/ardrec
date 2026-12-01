@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from ardrec import clock_archive
 from ardrec.live_peer import LivePeerGuard, canonical, digest
 from ardrec.messages import encode_message
 from ardrec.reconciliation import begin_query, inspect_recovery
@@ -58,6 +59,10 @@ class SupervisedReconciliationTests(unittest.TestCase):
         before=probe(rust,'inspect')['sequence']
         answer=reconcile(store,**kw)
         self.assertTrue(answer.worker_exit_ok)
+        self.assertEqual(answer.timing_status,'RECONCILIATION_CLOCK_REVIEWED')
+        self.assertIsNotNone(answer.timing_review)
+        self.assertIsNone(answer.timing_review.tool_duration_ms)
+        self.assertTrue(answer.timing_receipt.endswith(b'\n'))
         self.assertEqual(answer.decision.action,'READY_FOR_VALIDATION')
         self.assertEqual(answer.decision.result,expected)
         self.assertFalse(answer.decision.new_execution_authorized)
@@ -151,3 +156,45 @@ class SupervisedReconciliationTests(unittest.TestCase):
 
     def test_worker_rejects_wrong_exact_query(self):
         self.reject_worker_arguments(lambda args:args.__setitem__(11,'0'*64),ExchangeError)
+
+    def test_clock_archive_real_reconciliation(self):
+        store,_,rust,raw,expected,kw=self.prepare()
+        with clock_archive.ClockArchive.create(rust.parent/'clock-archive') as a:
+            result=reconcile(store,**kw,timing_archive=a)
+            self.assertEqual(result.timing_archive_status,'PERSISTED')
+            self.assertEqual(result.decision.result,expected)
+            doc=a.recover(result.timing_archive_reference)
+            self.assertEqual(bytes.fromhex(doc['raw_hex']),result.timing_receipt)
+            self.assertEqual(doc['context']['query_sha256'],digest(raw))
+            self.assertEqual(doc['context']['analytical_head_after'],store.head_sha256)
+            self.assertEqual(doc['context']['technical_head_before'],kw['expected_journal_head_sha256'])
+            self.assertFalse(doc['tool_duration_accredited'])
+
+    def test_clock_archive_rejected_real_receipt(self):
+        store,_,rust,raw,expected,kw=self.prepare()
+        original=Path.read_text
+        def foreign_boot(path,*args,**kwargs):
+            if str(path)=='/proc/sys/kernel/random/boot_id':
+                return '00000000-0000-0000-0000-000000000000\n'
+            return original(path,*args,**kwargs)
+        with clock_archive.ClockArchive.create(rust.parent/'clock-archive') as a:
+            with patch.object(Path,'read_text',foreign_boot):
+                result=reconcile(store,**kw,timing_archive=a)
+            self.assertEqual(result.timing_status,'CLOCK_RECEIPT_REJECTED')
+            self.assertEqual(result.timing_archive_status,'PERSISTED')
+            self.assertEqual(result.decision.result,expected)
+            doc=a.recover(result.timing_archive_reference)
+            self.assertEqual(doc['classification']['reason'],'al04_boot')
+            self.assertEqual(bytes.fromhex(doc['raw_hex']),result.timing_receipt)
+            self.assertEqual(doc['context']['query_sha256'],digest(raw))
+
+    def test_clock_archive_failure_does_not_rollback(self):
+        store,_,rust,raw,expected,kw=self.prepare()
+        with clock_archive.ClockArchive.create(rust.parent/'clock-archive') as a:
+            with patch.object(clock_archive.ClockArchive,'record',side_effect=OSError('injected')):
+                result=reconcile(store,**kw,timing_archive=a)
+            self.assertEqual(result.timing_archive_status,'RETENTION_FAILED')
+            self.assertIsNone(result.timing_archive_reference)
+            self.assertEqual(result.decision.result,expected)
+            self.assertEqual(inspect_recovery(store),result.decision)
+            self.assertFalse(result.decision.new_execution_authorized)

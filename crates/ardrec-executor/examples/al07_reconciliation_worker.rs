@@ -5,6 +5,7 @@ use ardrec_executor::{
     reconciliation_transport::serve_query_checked,
 };
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use rustix::time::{ClockId, clock_gettime};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -161,6 +162,20 @@ impl Parent {
         )
     }
 }
+// Ordered reads delimit uncertainty without pretending that clocks are atomic.
+fn clock_ns(id: ClockId) -> io::Result<u64> {
+    let t = clock_gettime(id);
+    u64::try_from(i128::from(t.tv_sec) * 1_000_000_000 + i128::from(t.tv_nsec))
+        .map_err(io::Error::other)
+}
+fn clock_sample() -> io::Result<[u64; 4]> {
+    Ok([
+        clock_ns(ClockId::Monotonic)?,
+        clock_ns(ClockId::Boottime)?,
+        clock_ns(ClockId::Realtime)?,
+        clock_ns(ClockId::Monotonic)?,
+    ])
+}
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 14 {
@@ -218,6 +233,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     verify_head()?;
     let mut journal = TechnicalJournal::open(&args[1])?;
     verify_head()?;
+    let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    let mut timing_start = None;
+    let mut timing_end = None;
     println!("READY {}", connection.as_raw_fd());
     io::stdout().flush()?;
     serve_query_checked(
@@ -228,10 +246,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         timeout,
         expected,
         |stream, raw| {
+            // The transport calls this with None after journal.answer returns.
+            if raw.is_none() && timing_start.is_some() {
+                timing_end = Some(clock_sample()?);
+            }
             parent.verify(stream, expected)?;
             if let Some(raw) = raw {
                 check(hash(raw) == args[11], "query pin mismatch")?;
                 verify_head()?;
+                // Last action before the transport enters journal.answer.
+                timing_start = Some(clock_sample()?);
             }
             Ok(())
         },
@@ -245,6 +269,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     if receiver.recv_timeout(Duration::from_secs(25))?? != b'K' {
         return Err("invalid local completion acknowledgement".into());
     }
+    let receipt = json!({"schema":"ardrec-al04-reconciliation-clock-1",
+        "scope":"RUST_DURABLE_ANSWER_ONLY", "pid":std::process::id(),
+        "boot_id":boot_id.trim(), "query_sha256":args[11],
+        "start":timing_start.ok_or("clock start missing")?,
+        "end":timing_end.ok_or("clock end missing")?});
+    println!("{receipt}");
+    io::stdout().flush()?;
     drop(connection);
     Ok(())
 }
