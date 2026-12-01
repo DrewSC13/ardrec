@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from ardrec import clock_archive, clock_review, protocol_rejection_archive
+from ardrec.frozen_reconciliation import FrozenReconciliation
 from ardrec.live_peer import (LivePeerGuard, SCHEMA, canonical, digest, measure_process,
                               _exe_hash, pin)
 from ardrec.peer_identity import PeerIdentity, authenticate_peer
@@ -84,7 +85,7 @@ def _journal_head_pin(path):
 
 
 def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
-              expected_head, expected_journal_head_sha256, timeout=10, timing_archive=None, rejection_archive=None):
+              expected_head, expected_journal_head_sha256, timeout=10, timing_archive=None, rejection_archive=None, _binding=None):
     """One bounded local child and one existing durable consultation.
 
     Worker is a reviewed reconciliation-only binary, never a general launcher.
@@ -106,6 +107,9 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
     attempts = [a for a in store.state.attempts if a.identity['attempt_id'] == q['attempt_id']]
     need(len(attempts) == 1, 'attempt_identity')
     req = attempts[0].request
+    if _binding is not None:
+        need(type(_binding) is FrozenReconciliation, 'binding_type')
+        _binding.begin(store, query, worker_sha256=expected_worker_sha256, technical_head=expected_journal_head_sha256)
     journal_path = Path(journal_path).absolute()
     need(_journal_head_pin(journal_path) == expected_journal_head_sha256, 'journal_head')
     boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
@@ -136,6 +140,8 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
                 parent_executable = os.open('/proc/self/exe', os.O_RDONLY | os.O_CLOEXEC)
                 need(_exe_hash(Path('/proc/self/fd') / str(parent_executable)) == parent['executable_sha256'], 'parent_executable')
                 parent_policy = canonical(parent)
+                if _binding is not None:
+                    _binding.check(store, query, worker_sha256=expected_worker_sha256, technical_head=expected_journal_head_sha256)
                 child = subprocess.Popen([str(path), str(journal_path), socket_path,
                     str(os.getpid()), str(os.geteuid()), str(os.getegid()), response_id, utc,
                     str(timeout*1000), parent_policy.decode('ascii'), digest(parent_policy),
@@ -163,7 +169,7 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
                 with LivePeerGuard(connection, policy=policy, expected_policy_sha256=digest(canonical(policy)),
                                    trusted_pidfd=pidfd, local_snapshot=parent) as guard:
                     decision = exchange_verified_query(store, connection, live_peer=guard, timeout=_remaining(deadline),
-                        rejection_archive=rejection_archive, technical_head_before=expected_journal_head_sha256)
+                        rejection_archive=rejection_archive, technical_head_before=expected_journal_head_sha256, binding=_binding)
                 # The durable decision already exists. Do not imply rollback if the child fails here.
                 try:
                     child.stdin.write(b'K'); child.stdin.close()
@@ -222,3 +228,9 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
         if parent_executable is not None:
             os.close(parent_executable)
         os.close(executable)
+
+
+def reconcile_bound(store, *, binding, **kwargs):
+    """Strict frozen-context entry for an already durable query; no dispatch."""
+    need(type(binding) is FrozenReconciliation and '_binding' not in kwargs, 'binding_required')
+    return reconcile(store, _binding=binding, **kwargs)
