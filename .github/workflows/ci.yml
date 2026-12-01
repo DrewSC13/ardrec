@@ -2070,6 +2070,20 @@ jobs:
           print("AL07_SUPERVISED_RECONCILIATION=13/13")
           PYAL07SUP
 
+      - name: AL-07 frozen reconciliation context / Contexto congelado de conciliacion
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL07BOUND'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al07_frozen_reconciliation.py")
+          if loader.errors or suite.countTestCases() != 12:
+              raise SystemExit("AL07_BOUND_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 12 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("AL07_BOUND_FAIL")
+          print("AL07_FROZEN_RECONCILIATION=12/12")
+          PYAL07BOUND
+
       - name: Comparar Python-Rust P8 R7 / Compare P8 R7 deny-only diagnostics
         run: |
           set -eu
