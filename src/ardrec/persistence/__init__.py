@@ -21,7 +21,10 @@ from .codec import (
     parse, require, unpack,
 )
 
+from .generation_custody import SimulatedCustody
+
 FORMAT = "ardrec-store-1"
+CUSTODIED_HEAD_FORMAT = "ardrec-store-1-custody-simulated-v1"
 MAX_RECORDS = 100_000
 INITIALIZATIONS = {"initialize", "initialize_analytical_v1", "initialize_analytical_counters_v1"}
 PUBLICATIONS = {"publish", "publish_analytical_v1", "publish_analytical_counters_v1"}
@@ -158,7 +161,7 @@ class DurableStore:
         raise TypeError("Usar DurableStore.create u open")
 
     @classmethod
-    def _session(cls, path, record_id, configuration_sha256, creating, fault, analytical_archive):
+    def _session(cls, path, record_id, configuration_sha256, creating, fault, analytical_archive, custody):
         _id(record_id)
         _hash(configuration_sha256)
         self = object.__new__(cls)
@@ -178,6 +181,7 @@ class DurableStore:
         self._analytical_archive = analytical_archive
         self._analytical_snapshot_sha256 = None
         self._counter_validation = False
+        self._custody = custody
         try:
             # Abrir cada componente sin seguir enlaces, conservando descriptores propios.
             parent = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
@@ -224,6 +228,7 @@ class DurableStore:
                         and info.st_mode & 0o077 == 0, "directory_invalid")
                 os.fsync(fd)
             os.fsync(self._root)
+            self._bind_custody(creating)
             self._poisoned = False
             return self
         except BaseException:
@@ -232,14 +237,14 @@ class DurableStore:
 
     @classmethod
     def create(cls, path, initial, *, fault=None, analytical_archive=None, snapshot_sha256=None,
-               validate_counters=False):
+               validate_counters=False, custody=None):
         initial = _initial(initial)
         require(type(validate_counters) is bool, "counter_mode_invalid")
         require(not validate_counters or snapshot_sha256 is not None, "analytical_anchor_required")
         if snapshot_sha256 is not None:
             _load_analytical(analytical_archive, snapshot_sha256, initial, counters=validate_counters)
         self = cls._session(path, initial.confirmed.record_id,
-                            initial.confirmed.configuration_sha256, True, fault, analytical_archive)
+                            initial.confirmed.configuration_sha256, True, fault, analytical_archive, custody)
         try:
             operation, args = "initialize", {"state": initial}
             if snapshot_sha256 is not None:
@@ -252,14 +257,51 @@ class DurableStore:
             raise
 
     @classmethod
-    def open(cls, path, *, record_id, configuration_sha256, expected_head=None, fault=None, analytical_archive=None):
-        self = cls._session(path, record_id, configuration_sha256, False, fault, analytical_archive)
+    def open(cls, path, *, record_id, configuration_sha256, expected_head=None, fault=None, analytical_archive=None, custody=None):
+        self = cls._session(path, record_id, configuration_sha256, False, fault, analytical_archive, custody)
         try:
             self._recover(expected_head)
             return self
         except BaseException:
             self.close()
             raise
+
+    def _bind_custody(self, creating):
+        """Explicit simulated mode; a marked store cannot silently open as legacy."""
+        try:
+            marker = self._read(self._root, "CUSTODY")
+        except FileNotFoundError:
+            marker = None
+        if self._custody is None:
+            require(marker is None, "custody_required")
+            return
+        require(type(self._custody) is SimulatedCustody, "simulated_custody_required")
+        paths = (self._path.resolve(), self._custody.directory.path.resolve(),
+                 self._custody.anchor.directory.path.resolve())
+        require(all(a != b and a not in b.parents and b not in a.parents
+                    for i, a in enumerate(paths) for b in paths[i+1:]), "custody_paths_not_separate")
+        binding = canonical({"mode": "simulated-v1", "ledger": str(paths[1]), "anchor": str(paths[2])})
+        if creating:
+            require(marker is None and self._custody.inspect(None) == "SIMULATED_MATCH", "custody_genesis_invalid")
+            temp = self._temp(self._root, binding, "custody_marker")
+            os.link(temp, "CUSTODY", src_dir_fd=self._root, dst_dir_fd=self._root, follow_symlinks=False)
+            os.unlink(temp, dir_fd=self._root)
+            os.fsync(self._root)
+        else:
+            require(marker == binding, "custody_binding_mismatch")
+        self._custody_marker = binding
+
+    @property
+    def _head_format(self):
+        return FORMAT if self._custody is None else CUSTODIED_HEAD_FORMAT
+
+    def _custody_event(self, head, raw, state, operation, previous, analytical):
+        return {"record_id": self._record, "execution_id": state.execution_id,
+                "configuration_sha256": self._configuration, "sequence": head["sequence"],
+                "operation": operation, "previous_head_sha256": previous,
+                "new_head_sha256": digest(raw), "journal_sha256": head["journal_digest"],
+                "generation_sha256": head["generation_digest"],
+                "analytical_snapshot_sha256": analytical}
 
     @staticmethod
     def _regular(fd):
@@ -306,6 +348,11 @@ class DurableStore:
             require((actual.st_dev, actual.st_ino) == (opened.st_dev, opened.st_ino), "path_replaced")
             if self._head_raw is not None:
                 require(self._read(self._root, "HEAD") == self._head_raw, "head_changed")
+            if self._custody is not None:
+                require(self._read(self._root, "CUSTODY") == self._custody_marker, "custody_binding_changed")
+                if self._head_raw is not None:
+                    require(self._custody.inspect(digest(self._head_raw)) == "SIMULATED_MATCH",
+                            "custody_not_finalized")
             if self._analytical_snapshot_sha256 is not None:
                 _load_analytical(self._analytical_archive, self._analytical_snapshot_sha256, self._state,
                                  counters=self._counter_validation)
@@ -396,16 +443,28 @@ class DurableStore:
                      "operation": operation, "args": packed_args, "state_sha256": state_hash,
                      "generation_digest": gen}
             journal = self._install("journal", event)
-            head = {"format": FORMAT, "record_id": self._record, "configuration_sha256": self._configuration,
+            head = {"format": self._head_format, "record_id": self._record, "configuration_sha256": self._configuration,
                     "sequence": seq, "journal_digest": journal, "generation_digest": gen,
                     "generation": new_state.confirmed.generation}
             raw = canonical({"head": head, "sha256": digest(canonical(head))})
             temp = self._temp(self._root, raw, "head")
+            if self._custody is not None:
+                previous = None if self._head_raw is None else digest(self._head_raw)
+                binding = self._custody_event(head, raw, new_state, operation, previous,
+                    args["snapshot_sha256"] if operation in ANALYTICAL_OPERATIONS else self._analytical_snapshot_sha256)
+                self._custody.prepare(binding, previous)
+                self._fault("custody:intent_durable")
+                self._custody.extend_pending(previous, expected_event=binding)
+                self._fault("custody:extended")
             self._fault("head:before_replace")
             os.replace(temp, "HEAD", src_dir_fd=self._root, dst_dir_fd=self._root)
             self._fault("head:replaced")
             os.fsync(self._root)
             self._fault("head:durable")
+            if self._custody is not None:
+                require(self._read(self._root, "HEAD") == raw, "head_changed")
+                self._custody.finalize(digest(raw), expected_event=binding)
+                self._fault("custody:finalized")
             # Solo después de sincronizar el directorio se devuelve confirmación.
             self._head, self._head_raw, self._state = head, raw, new_state
             self._queries = queries
@@ -423,14 +482,38 @@ class DurableStore:
             raise
 
     def _recover(self, expected_head):
-        raw = self._read(self._root, "HEAD")
+        try:
+            observed = self._read(self._root, "HEAD")
+        except FileNotFoundError:
+            if self._custody is None:
+                raise
+            observed = None
+        raw = observed
+        custody_status, custody_events = None, []
+        observed_digest = None if observed is None else digest(observed)
+        if self._custody is not None:
+            custody_status, custody_events = self._custody.native_snapshot(observed_digest)
+            if custody_status != "SIMULATED_MATCH":
+                # Only the explicitly recorded intent may identify a candidate.
+                pending = custody_events[-1]
+                j = self._object("journal", pending["journal_sha256"])
+                g = self._object("generations", pending["generation_sha256"])
+                candidate_state = unpack(g["state"])
+                candidate = {"format": self._head_format, "record_id": self._record,
+                             "configuration_sha256": self._configuration, "sequence": pending["sequence"],
+                             "journal_digest": pending["journal_sha256"], "generation_digest": pending["generation_sha256"],
+                             "generation": candidate_state.confirmed.generation}
+                require(j["generation_digest"] == candidate["generation_digest"], "custody_generation_mismatch")
+                raw = canonical({"head": candidate, "sha256": digest(canonical(candidate))})
+                require(digest(raw) == pending["new_head_sha256"], "custody_candidate_mismatch")
+        require(raw is not None, "custody_head_missing")
         envelope = parse(raw)
         exact_fields(envelope, ("head", "sha256"))
         head = envelope["head"]
         exact_fields(head, ("format", "record_id", "configuration_sha256", "sequence",
                             "journal_digest", "generation_digest", "generation"))
         require(envelope["sha256"] == digest(canonical(head)), "head_hash_mismatch")
-        require(head["format"] == FORMAT, "storage_version_incompatible")
+        require(head["format"] == self._head_format, "storage_version_incompatible")
         require(head["record_id"] == self._record and head["configuration_sha256"] == self._configuration,
                 "store_identity_mismatch")
         if expected_head is not None:
@@ -441,6 +524,7 @@ class DurableStore:
         require(head["sequence"] < MAX_RECORDS, "journal_capacity")
         _hash(head["generation_digest"])
         chain = []
+        journal_shas = []
         sha = head["journal_digest"]
         for seq in range(head["sequence"], -1, -1):
             event = self._object("journal", sha)
@@ -449,6 +533,7 @@ class DurableStore:
             _index(event["sequence"])
             require(event["format"] == FORMAT and event["sequence"] == seq, "journal_sequence_invalid")
             chain.append(event)
+            journal_shas.append(sha)
             sha = event["previous"]
         require(sha is None, "journal_root_invalid")
         state, gen = None, None
@@ -457,7 +542,9 @@ class DurableStore:
         queries = {}
         analytical = None
         counter_validation = False
-        for event in reversed(chain):
+        replayed_custody = []
+        previous_head = None
+        for event, journal_sha in zip(reversed(chain), reversed(journal_shas), strict=True):
             args = unpack(event["args"])
             queries = advance_index(queries, state, event["operation"], args)
             require(not (analytical is not None and event["operation"] == "publish"),
@@ -479,10 +566,32 @@ class DurableStore:
                 self._generation_refs.add(ref)
                 gen = event["generation_digest"]
             require(event["generation_digest"] == gen, "generation_mismatch")
+            if self._custody is not None:
+                h = {"format": self._head_format, "record_id": self._record, "configuration_sha256": self._configuration,
+                     "sequence": event["sequence"], "journal_digest": journal_sha, "generation_digest": gen,
+                     "generation": state.confirmed.generation}
+                hraw = canonical({"head": h, "sha256": digest(canonical(h))})
+                replayed_custody.append(self._custody_event(h, hraw, state, event["operation"], previous_head,
+                    None if analytical is None else analytical.snapshot_sha256))
+                previous_head = digest(hraw)
         require(state.confirmed.record_id == self._record
                 and state.confirmed.configuration_sha256 == self._configuration
                 and state.confirmed.generation == head["generation"]
                 and gen == head["generation_digest"], "authority_mismatch")
+        if self._custody is not None:
+            require(replayed_custody == custody_events and previous_head == digest(raw), "custody_replay_mismatch")
+            if custody_status != "SIMULATED_MATCH":
+                pending = custody_events[-1]
+                # No native publication or extension until replay and pin validation succeed.
+                try:
+                    current = self._read(self._root, "HEAD")
+                except FileNotFoundError:
+                    current = None
+                require(current == observed, "head_changed")
+                self._custody.extend_pending(observed_digest, expected_event=pending)
+                if observed != raw:
+                    temp = self._temp(self._root, raw, "head_recovery")
+                    os.replace(temp, "HEAD", src_dir_fd=self._root, dst_dir_fd=self._root)
         # Estabilizar una sustitución visible cuyo acuse pudo perderse antes del cierre.
         fd = os.open("HEAD", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=self._root)
         try:
@@ -491,11 +600,18 @@ class DurableStore:
             os.close(fd)
         os.fsync(self._root)
         require(self._read(self._root, "HEAD") == raw, "head_changed")
+        if self._custody is not None and custody_status != "SIMULATED_MATCH":
+            self._custody.finalize(digest(raw), expected_event=custody_events[-1])
         self._head, self._head_raw, self._state = head, raw, state
         self._queries = queries
         self._analytical_snapshot_sha256 = None if analytical is None else analytical.snapshot_sha256
         self._counter_validation = counter_validation
         self._check()
+
+    @property
+    def custody_status(self):
+        self._check()
+        return "SIMULATED_MATCH" if self._custody is not None else "NOT_CONFIGURED"
 
     @property
     def state(self):
