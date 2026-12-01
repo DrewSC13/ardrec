@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import time
 
+from ardrec import clock_archive, clock_review, protocol_rejection_archive
 from ardrec.live_peer import (LivePeerGuard, SCHEMA, canonical, digest, measure_process,
                               _exe_hash, pin)
 from ardrec.peer_identity import PeerIdentity, authenticate_peer
@@ -31,6 +32,11 @@ class SupervisionError(ValueError):
 class SupervisedResult:
     decision: object
     worker_exit_ok: bool
+    timing_review: clock_review.ClockReview | None = None
+    timing_status: str = 'ND'
+    timing_receipt: bytes = b''
+    timing_archive_reference: str | None = None
+    timing_archive_status: str = 'NOT_CONFIGURED'
 
 
 def need(ok, code):
@@ -78,7 +84,7 @@ def _journal_head_pin(path):
 
 
 def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
-              expected_head, expected_journal_head_sha256, timeout=10):
+              expected_head, expected_journal_head_sha256, timeout=10, timing_archive=None, rejection_archive=None):
     """One bounded local child and one existing durable consultation.
 
     Worker is a reviewed reconciliation-only binary, never a general launcher.
@@ -86,6 +92,8 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
     No new query, execution request, technical report or A9 publication is created.
     A teardown failure after durable completion is reported separately, not as rollback.
     """
+    need(timing_archive is None or type(timing_archive) is clock_archive.ClockArchive, 'timing_archive_type')
+    need(rejection_archive is None or type(rejection_archive) is protocol_rejection_archive.ProtocolRejectionArchive, 'rejection_archive_type')
     pin(expected_worker_sha256); pin(expected_head); pin(expected_journal_head_sha256)
     need(type(timeout) is int and 1 <= timeout <= 20, 'timeout')
     need(os.getuid() == os.geteuid() and os.getgid() == os.getegid(), 'single_user')
@@ -100,6 +108,7 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
     req = attempts[0].request
     journal_path = Path(journal_path).absolute()
     need(_journal_head_pin(journal_path) == expected_journal_head_sha256, 'journal_head')
+    boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     deadline = time.monotonic() + timeout
     # Pin exact opened executable, not a mutable pathname. No shell or inherited loader env.
     path = Path(worker_path)
@@ -153,14 +162,53 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
                           'head_sha256':expected_head, 'request_sha256':digest(req), 'query_sha256':digest(query)}
                 with LivePeerGuard(connection, policy=policy, expected_policy_sha256=digest(canonical(policy)),
                                    trusted_pidfd=pidfd, local_snapshot=parent) as guard:
-                    decision = exchange_verified_query(store, connection, live_peer=guard, timeout=_remaining(deadline))
+                    decision = exchange_verified_query(store, connection, live_peer=guard, timeout=_remaining(deadline),
+                        rejection_archive=rejection_archive, technical_head_before=expected_journal_head_sha256)
                 # The durable decision already exists. Do not imply rollback if the child fails here.
                 try:
                     child.stdin.write(b'K'); child.stdin.close()
                     exit_ok = child.wait(timeout=3) == 0
                 except (OSError, subprocess.TimeoutExpired):
                     exit_ok = False
-                return SupervisedResult(decision, exit_ok)
+                # Timing is auxiliary, not a rollback of a durable decision.
+                raw_receipt = b''
+                measurement = None
+                status = 'WORKER_EXIT_UNCONFIRMED'
+                capture = 'WORKER_UNCONFIRMED'
+                if exit_ok:
+                    try:
+                        raw_receipt = child.stdout.read(clock_archive.CAPTURE_LIMIT)
+                        capture = 'PREFIX_LIMIT' if len(raw_receipt) == clock_archive.CAPTURE_LIMIT else 'COMPLETE'
+                    except OSError:
+                        capture = 'READ_FAILED'
+                latest = time.monotonic_ns()
+                if exit_ok:
+                    try:
+                        measurement = clock_review.review(raw_receipt, expected_pid=child.pid,
+                            expected_query_sha256=digest(query), expected_boot_id=boot_id,
+                            earliest_monotonic_ns=issued, latest_monotonic_ns=latest)
+                        status = 'RECONCILIATION_CLOCK_REVIEWED'
+                    except (OSError, ValueError, TypeError, RecursionError):
+                        status = 'CLOCK_RECEIPT_REJECTED'
+                archive_ref = None
+                archive_status = 'NOT_CONFIGURED'
+                if timing_archive is not None:
+                    context = {'record_id':q['record_id'], 'execution_id':q['execution_id'],
+                        'attempt_id':q['attempt_id'], 'query_id':q['message_id'],
+                        'configuration_sha256':store.state.confirmed.configuration_sha256,
+                        'request_sha256':digest(req), 'query_sha256':digest(query),
+                        'analytical_head_before':expected_head, 'analytical_head_after':store.head_sha256,
+                        'technical_head_before':expected_journal_head_sha256,
+                        'worker_sha256':expected_worker_sha256, 'pid':child.pid, 'boot_id':boot_id,
+                        'earliest_ns':issued, 'latest_ns':latest}
+                    try:
+                        archive_ref = timing_archive.record(raw_receipt, context=context, capture=capture)
+                        archive_status = 'PERSISTED'
+                    except (OSError, ValueError, TypeError, RecursionError):
+                        # The durable decision already exists. Retention failure is separate.
+                        archive_status = 'RETENTION_FAILED'
+                return SupervisedResult(decision, exit_ok, measurement, status, raw_receipt,
+                                        archive_ref, archive_status)
     finally:
         if connection is not None:
             connection.close()

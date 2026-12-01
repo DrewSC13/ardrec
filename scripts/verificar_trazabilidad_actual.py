@@ -197,7 +197,8 @@ E3_7_TEST_IDS = frozenset({
 E3_7_TEST_MODULES = tuple(sorted({x.split('.')[0] for x in E3_7_TEST_IDS}))
 
 
-AL07_SOURCE_SHA256 = {'crates/ardrec-executor/examples/al07_reconciliation_worker.rs': 'c85b6adad1e70b00734e90687fe095b23a321d6b3a9defae697ac5b0e271e89c', 'crates/ardrec-executor/src/reconciliation_transport.rs': '215308f9a34374b8100237c84c4e9368d83fd7a08e2a0116e9e5a654b467bf64', 'lab/tests/test_al07_live_peer.py': '79e8347053b23fd37e0b45fe3f634a8eb38c2f7d6976f596f051f66b967de5d0', 'lab/tests/test_al07_supervised_reconciliation.py': 'b68816a5da834b8f51fb847bb1cfc684a5f0949b264f4e6506c15c24a06795c6', 'src/ardrec/live_peer.py': 'e992eda4357a63016533c413ec653b4fe266ea2f40237c92b67b950a02df0503', 'src/ardrec/reconciliation_transport.py': '9a4aefa1647dd686ae8b92d42739c21fa47278e4b3616ef6b620c9f5bf12ec9a', 'src/ardrec/supervised_reconciliation.py': 'c4680baa4be89473b5a0bad50470586e64113d6d8c167e0ab17d2b4672604f59'}
+AL07_SOURCE_SHA256 = {'crates/ardrec-executor/examples/al07_reconciliation_worker.rs': '72b1675775ce08a0b8147df36e730b453fc475650dc74a1e338eb3897bcdebbf', 'crates/ardrec-executor/src/reconciliation_transport.rs': '215308f9a34374b8100237c84c4e9368d83fd7a08e2a0116e9e5a654b467bf64', 'lab/tests/test_al07_live_peer.py': '79e8347053b23fd37e0b45fe3f634a8eb38c2f7d6976f596f051f66b967de5d0', 'lab/tests/test_al07_supervised_reconciliation.py': '10200f21880fabf6ab22ca44434cb78aac68667e3cfdcf55c469289d7df5edb6', 'src/ardrec/live_peer.py': 'e992eda4357a63016533c413ec653b4fe266ea2f40237c92b67b950a02df0503', 'src/ardrec/reconciliation_transport.py': 'ca16cc0ac1affd492fd1690e0c7c89cfbbfe85c341b4af2235940d1302f653d0', 'src/ardrec/supervised_reconciliation.py': 'f5600ac0103a27962a8545bc3c651f4b4836e515b065b7a6375c9ca011512c2a'}
+AL04_SOURCE_SHA256 = {'crates/ardrec-executor/Cargo.toml': '1976b01e9bb1a32d1e929c244314fa0e254e27063a3c39a4c11f09a63fc353f5', 'lab/tests/test_al04_clock_archive.py': 'f7a967055187fa7146942564940e10bc68035b2c12a8a7a8a0c39cc6d5131071', 'lab/tests/test_al04_clock_review.py': '6e9df43e08c3eb8f19fd4241361b230c487279ba08f3f72a9d81886fd21033ba', 'lab/tests/test_al04_protocol_rejection.py': '7dfe8a98a1c1286802540e4d131496c5ad165a5f431f2f3287b624702209f5b2', 'src/ardrec/clock_archive.py': 'e8c35ecfe9c256e7788cb1dec27e4ee24ecac97f6999aa80727a250720285ea1', 'src/ardrec/clock_review.py': '43115734d44141e43c994261d5ca39b5c21f65cc76400f26bef6257c21f62f74', 'src/ardrec/protocol_rejection_archive.py': '204d43bede821b16d901cfd24f3a6a7661bd054efb31f9cfbb05ea01c2997cbc'}
 AL07_TRANSPORT_BASE_SHA256 = "5a4736e67dd50a51d04ba6adbe310e2da361f8283e4dab8bdb9d486bbefea96d"
 
 
@@ -637,6 +638,9 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     for path, digest in AL07_SOURCE_SHA256.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 "Fuente AL-07 modificada: " + path)
+    for path, digest in AL04_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-04 modificada: " + path)
     e37_observed = sorted(x for x in observed
                           if x.split(".")[0] in E3_7_TEST_MODULES)
     require(len(E3_7_TEST_IDS) == 66 and e37_observed == sorted(E3_7_TEST_IDS),

@@ -6,6 +6,7 @@ import time
 
 from ardrec.peer_identity import PeerError, authenticate_peer
 from ardrec.live_peer import LivePeerGuard
+from ardrec.protocol_rejection_archive import ProtocolRejectionArchive, ArchivedRejection, complete_with_archive
 from ardrec.messages import MessageError, decode_message, encode_message
 from ardrec.reconciliation import ReconciliationError, complete_query, inspect_recovery
 from ardrec.transport import FrameError, read_frame, write_frame
@@ -50,7 +51,7 @@ def _message(stream):
     return raw, message
 
 
-def exchange_query(store, connection, *, expected_peer=None, timeout=10.0, _live_peer=None):
+def exchange_query(store, connection, *, expected_peer=None, timeout=10.0, _live_peer=None, _rejection_archive=None, _technical_head_before=None):
     """Consumir y cerrar el socket; confirmar únicamente una respuesta completa.
 
     El llamador fija expected_peer desde su política y proporciona un socket exclusivo.
@@ -94,7 +95,12 @@ def exchange_query(store, connection, *, expected_peer=None, timeout=10.0, _live
         if _live_peer is not None:
             _live_peer.bind_query(connection, store, query)
             stream.remaining()
+        if _rejection_archive is not None:
+            return complete_with_archive(store, query, response, result=result,
+                                         archive=_rejection_archive, technical_head_before=_technical_head_before)
         return complete_query(store, query, response, result=result)
+    except ArchivedRejection as error:
+        raise ExchangeError('invalid_response' if error.archive_reference is not None else 'rejection_retention_failed') from error
     except PeerError as error:
         raise ExchangeError(error.code) from error
     except TimeoutError as error:
@@ -107,11 +113,16 @@ def exchange_query(store, connection, *, expected_peer=None, timeout=10.0, _live
         connection.close()
 
 
-def exchange_verified_query(store, connection, *, live_peer, timeout=10.0):
+def exchange_verified_query(store, connection, *, live_peer, timeout=10.0, rejection_archive=None, technical_head_before=None):
     """Strict local reconciliation; a live guard is mandatory, never dispatch authority."""
     if type(live_peer) is not LivePeerGuard:
         if isinstance(connection, socket.socket):
             connection.close()
         raise ExchangeError("live_peer_required")
+    if rejection_archive is not None and type(rejection_archive) is not ProtocolRejectionArchive:
+        if isinstance(connection, socket.socket):
+            connection.close()
+        raise ExchangeError('rejection_archive_type')
     return exchange_query(store, connection, expected_peer=live_peer.expected_peer,
-                          timeout=timeout, _live_peer=live_peer)
+                          timeout=timeout, _live_peer=live_peer, _rejection_archive=rejection_archive,
+                          _technical_head_before=technical_head_before)
