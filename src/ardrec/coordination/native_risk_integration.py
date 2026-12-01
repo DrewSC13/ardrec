@@ -168,3 +168,83 @@ def verify(report, expected_report_sha256, store_path, **kwargs):
          digest({k:v for k,v in report.items() if k!='sha256'})==expected_report_sha256,'AL06_A7_REPORT_PIN')
     need(canonical(report)==canonical(build(store_path, **kwargs)), 'AL06_A7_REPLAY')
     return True
+
+
+def publish_reviewed_preparation(store_path, *, report, expected_report_sha256,
+                                 expected_candidate_sha256, reference,
+                                 lifecycle_kwargs, expected_lifecycle_sha256):
+    """Publish a source-reviewed preparation only, never risk or an execution receipt.
+
+    The caller retains the exact review and independently pins the candidate.
+    The durable event identifies that review. Source replay precedes acquiring
+    the native lock; all native state pins are rechecked under that lock.
+    A failure after native commit must be reconciled by reopening the journal.
+    """
+    from hashlib import sha256
+    from ardrec.persistence import codec
+    from ardrec.state import ServicePhase, Transition
+    from ardrec.contracts import ND
+    fingerprint(expected_candidate_sha256)
+    kwargs = deepcopy(lifecycle_kwargs)
+    review = deepcopy(report)
+    verify(review, expected_report_sha256, store_path, lifecycle_kwargs=kwargs,
+           expected_lifecycle_sha256=expected_lifecycle_sha256)
+    need(review['hypotheses_sha256'] is None and review['published_generation'] is None,
+         'AL06_A9_REVIEW_SCOPE')
+    native = kwargs['chain_kwargs']['family_kwargs']['support_kwargs']['provenance_kwargs']
+    catalog = native['catalog']
+    event = 'A9R-' + expected_report_sha256
+    with AnalyticalArchive(native['archive_path']) as archive:
+        with DurableStore.open(store_path, record_id=catalog['record_id'],
+              configuration_sha256=catalog['configuration_sha256'],
+              expected_head=native['expected_head'], analytical_archive=archive,
+              semantic_sources=native['semantic_sources'],
+              expected_semantic_source_sha256=native['expected_semantic_source_sha256']) as store:
+            pins = dict(expected_head=review['head_sha256'], expected_snapshot=review['snapshot_sha256'],
+                        expected_source=review['source_sha256'])
+            current = consumers.consume(store, **pins)
+            need(current['sha256'] == review['consumer_sha256'] and
+                 current['current_state_sha256'] == review['current_state_sha256'], 'AL06_A9_REVIEW_CHANGED')
+            state = store.state
+            need(not state.pending_attempts and not state.attempts, 'AL06_A9_ATTEMPTS_OUTSIDE_SCOPE')
+            old = {s.service_scenario_id:s for s in state.confirmed.services}
+            changed = 0
+            for s in state.services:
+                before = old[s.service_scenario_id]
+                if s == before:
+                    continue
+                need(before.phase is ServicePhase.PREPARADO and s.phase is ServicePhase.PENDIENTE and
+                     len(s.local_trace) == 1 and s.local_trace[0].transition is Transition.PREPARAR,
+                     'AL06_A9_PREPARATION_ONLY')
+                changed += 1
+            need(changed > 0, 'AL06_A9_NO_PREPARATION')
+            g = state.confirmed.generation
+            need(g == review['generation'], 'AL06_A9_GENERATION')
+            args = dict(expected_generation=g, reference=reference, event=event)
+            candidate = store.preview_analytical_semantics(**args)
+            need(candidate.snapshot_sha256 == expected_candidate_sha256 and candidate.complete_catalog and
+                 not candidate.technical_truth_accredited and not candidate.dispatch_allowed,
+                 'AL06_A9_CANDIDATE_PIN')
+            # Native contract must not publish a numeric recalibration in this route.
+            need(all(isinstance(p.analysis.recalibrated_risk, ND) for p in candidate.projections),
+                 'AL06_A9_RISK_PROMOTION')
+            pin = archive.store(candidate.projections, candidate.manifest,
+                    expected_manifest_sha256=sha256(candidate.manifest).hexdigest(),
+                    load_object=dict(candidate.objects).__getitem__)
+            need(pin == expected_candidate_sha256, 'AL06_A9_ARCHIVE_PIN')
+            need(consumers.consume(store, **pins) == current and
+                 store.preview_analytical_semantics(**args) == candidate, 'AL06_A9_CANDIDATE_CHANGED')
+            store.publish_analytical_semantics(**args, snapshot_sha256=pin)
+            confirmed = store.state
+            need(confirmed.confirmed.generation == g+1 and event in confirmed.confirmed.incorporated_events and
+                 store.analytical_snapshot_sha256 == pin and not confirmed.attempts and
+                 codec.digest(codec.canonical(codec.pack(confirmed))) == candidate.state_sha256,
+                 'AL06_A9_NATIVE_RESULT')
+            receipt = {'schema':'ardrec-al06-reviewed-preparation-1', 'review_sha256':expected_report_sha256,
+                       'event':event, 'reference':reference, 'generation':g+1,
+                       'previous_head_sha256':pins['expected_head'], 'head_sha256':store.head_sha256,
+                       'snapshot_sha256':pin, 'source_sha256':candidate.source_sha256,
+                       'technical_truth_accredited':False, 'confirmed_rf':None,
+                       'operational_dispatch':False, 'p8':'NO-GO'}
+            receipt['sha256'] = digest(receipt)
+            return receipt
