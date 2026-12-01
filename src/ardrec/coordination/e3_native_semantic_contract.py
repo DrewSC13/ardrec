@@ -452,6 +452,8 @@ def build(
     expected_head,
     archive_path=None,
     expected_snapshot=None,
+    semantic_sources=None,
+    expected_semantic_source_sha256=None,
 ):
     """Reconstruct both reports from the same expected native source."""
 
@@ -471,6 +473,8 @@ def build(
         expected_head=expected_head,
         archive_path=archive_path,
         expected_snapshot=expected_snapshot,
+        semantic_sources=semantic_sources,
+        expected_semantic_source_sha256=expected_semantic_source_sha256,
     )
 
     evidence = provenance.build(
@@ -480,6 +484,8 @@ def build(
         expected_head=expected_head,
         archive_path=archive_path,
         expected_snapshot=expected_snapshot,
+        semantic_sources=semantic_sources,
+        expected_semantic_source_sha256=expected_semantic_source_sha256,
     )
 
     return _reconcile(

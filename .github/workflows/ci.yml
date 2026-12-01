@@ -153,6 +153,36 @@ jobs:
               raise SystemExit("AL06_CONSUMERS_FAIL")
           print("AL06_CONSUMERS=16/16")
           PYAL06C
+      - name: AL-06 evidence lifecycle / Ciclo de revisiones documentales A6
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06A6'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_evidence_lifecycle.py")
+          if loader.errors or suite.countTestCases() != 19:
+              raise SystemExit("AL06_A6_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 19):
+              raise SystemExit("AL06_A6_FAIL")
+          print("AL06_A6_DOCUMENTARY=19/19")
+          PYAL06A6
+
+      - name: AL-06 native A7 A8 integration / Integracion analitica nativa
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06A7'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_native_risk_integration.py")
+          if loader.errors or suite.countTestCases() != 14:
+              raise SystemExit("AL06_A7_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 14):
+              raise SystemExit("AL06_A7_FAIL")
+          print("AL06_A7_NATIVE_REVIEW=14/14")
+          PYAL06A7
+
       - name: R189-F1-F4 portable regressions / Regresiones portables monousuario
         run: PYTHONPATH=src:lab/tests python3 -B scripts/verificar_regresiones_r189.py --mode portable
       - name: Descubrir y ejecutar R50-A R51 / Discover and run R50-A R51
