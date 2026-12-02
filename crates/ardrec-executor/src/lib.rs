@@ -72,3 +72,6 @@ pub mod r105_ssh_kexinit_loopback;
 /// P9-R11: sondeo no operativo de identidad de testigos Linux.
 #[cfg(target_os = "linux")]
 pub mod p9_r11_witness_probe;
+
+/// Identidad de contenido de material capturado, sin autoridad operacional.
+pub mod receipt_material;

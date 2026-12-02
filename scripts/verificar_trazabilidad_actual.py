@@ -402,6 +402,16 @@ R105_RUST_TESTS = {
 }
 
 
+# AL-06-0023: exact software-only extension; keep historical R105 inventory.
+AL06_RECEIPT_RUST_TESTS = {
+    "crates/ardrec-executor/src/receipt_material.rs": frozenset({
+        "known_reference",
+        "empty_support_reference",
+        "bounded_reference",
+    }),
+}
+
+
 def verify_p8_rust_inventory(observed, checks):
     """Concilia línea base congelada y extensión revisada; fail-closed."""
     historical = {
@@ -526,10 +536,26 @@ def verify_p8_rust_inventory(observed, checks):
         "Extension Rust R105 incompleta o con colisiones"
     )
     expected.update(r105_extension)
+    require(len(expected) == 118, "Inventario Rust previo AL-06 alterado")
 
+    receipt_extension = {
+        path + "::" + symbol: symbol
+        for path, symbols in AL06_RECEIPT_RUST_TESTS.items()
+        for symbol in symbols
+    }
     require(
-        len(expected) == 118
-        and len(observed) == 118
+        len(AL06_RECEIPT_RUST_TESTS) == 1
+        and AL06_RECEIPT_RUST_TESTS.get(
+            "crates/ardrec-executor/src/receipt_material.rs"
+        ) == frozenset({"known_reference", "empty_support_reference", "bounded_reference"})
+        and len(receipt_extension) == 3
+        and not (set(expected) & set(receipt_extension)),
+        "Extension Rust AL-06-0023 incompleta o con colisiones"
+    )
+    expected.update(receipt_extension)
+    require(
+        len(expected) == 121
+        and len(observed) == 121
         and observed == expected,
         "Inventario Rust incompleto"
     )
@@ -538,7 +564,8 @@ def verify_p8_rust_inventory(observed, checks):
         "historical_rust_tests": 73,
         "p8_r53_r54_rust_tests": 24,
         "p9_r11_rust_tests": 4,
-        "current_rust_lib_tests": 118,
+        "current_rust_lib_tests": 121,
+        "al06_receipt_rust_tests": 3,
         "r105_rust_tests": 10,
         "r99_rust_tests": 7,
         "historical_inventory_changed": False,
