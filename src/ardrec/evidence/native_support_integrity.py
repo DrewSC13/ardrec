@@ -114,8 +114,9 @@ def open_private_root(path):
         os.close(fd)
 
 
-def read_support(root_fd, pin, expected_size):
+def read_support(root_fd, pin, expected_size, *, return_bytes=False):
 
+    require(type(return_bytes) is bool, "SUPPORT_RETURN_TYPE_INVALID")
     fingerprint(pin)
 
     require(
@@ -156,6 +157,7 @@ def read_support(root_fd, pin, expected_size):
 
         hasher = hashlib.sha256()
         observed_size = 0
+        captured = bytearray() if return_bytes else None
 
         while True:
 
@@ -173,6 +175,8 @@ def read_support(root_fd, pin, expected_size):
             )
 
             hasher.update(block)
+            if captured is not None:
+                captured.extend(block)
 
         after = os.fstat(fd)
 
@@ -199,7 +203,7 @@ def read_support(root_fd, pin, expected_size):
             "SUPPORT_HASH_MISMATCH",
         )
 
-        return observed_size
+        return bytes(captured) if captured is not None else observed_size
 
     finally:
 
