@@ -135,7 +135,7 @@ class CurrentTraceabilityTests(unittest.TestCase):
             observed, checks
         )
         self.assertEqual(
-            report["current_rust_lib_tests"], 126
+            report["current_rust_lib_tests"], 131
         )
         self.assertEqual(report["r99_rust_tests"], 7)
         self.assertEqual(report["r105_rust_tests"], 10)
@@ -194,7 +194,7 @@ class CurrentTraceabilityTests(unittest.TestCase):
         self.assertEqual(
             checker.verify_p8_rust_inventory(observed, checks)[
                 "current_rust_lib_tests"
-            ], 126
+            ], 131
         )
         target = "crates/ardrec-executor/src/r105_ssh_kexinit_loopback.rs::r105_rejects_non_ssh"
         missing = dict(observed)

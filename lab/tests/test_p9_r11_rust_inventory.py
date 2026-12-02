@@ -54,7 +54,7 @@ class P9R11InventoryTests(unittest.TestCase):
         self.assertEqual(result['r99_rust_tests'], 7)
         # R105 incorpora diez pruebas SSHv2, sin modificar las 108 anteriores.
         self.assertEqual(result['r105_rust_tests'], 10)
-        self.assertEqual(result['current_rust_lib_tests'], 126)
+        self.assertEqual(result['current_rust_lib_tests'], 131)
         self.assertEqual(result['al06_receipt_rust_tests'], 3)
         self.assertFalse(result['historical_inventory_changed'])
 
@@ -62,6 +62,8 @@ class P9R11InventoryTests(unittest.TestCase):
         prefix = 'crates/ardrec-executor/src/receipt_material.rs::'
         names = {'known_reference', 'empty_support_reference', 'bounded_reference'} | set(('bound_result_recovery_and_reconciliation', 'bound_result_rejects_wrong_effective_bytes', 'bound_result_rejects_wrong_or_duplicate_supports', 'bound_result_rejects_stream_mismatch_and_truncation', 'bound_result_legacy_path_remains_compatible'))
         self.assertEqual(result['al06_bound_journal_rust_tests'], 5)
+        names |= set(('persisted_result_retains_and_recovers_bytes', 'persisted_result_wrong_material_no_write', 'persisted_result_corrupt_object_blocks_journal', 'persisted_result_rejects_symlink_and_concurrent_root', 'persisted_result_journal_rejection_leaves_uncredited_objects'))
+        self.assertEqual(result['al06_persisted_material_rust_tests'], 5)
         self.assertEqual({k[len(prefix):] for k in self.observed if k.startswith(prefix)}, names)
         for name in sorted(names):
             with self.subTest(name=name):
