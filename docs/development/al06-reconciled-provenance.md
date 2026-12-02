@@ -1,0 +1,3 @@
+# AL-06-0017 — Reconciled documentary provenance / Procedencia documental conciliada
+
+The native provenance reader resolves the full execution result from the exact replayed terminal query and response. The terminal report hash remains unchanged for A9 receipts, counters and existing support contracts. The reconciled result and query digests are retained in the provenance row; downstream reports bind the provenance seal transitively. Missing, crossed or ambiguous history cannot produce a documentary link. Direct and non-start paths are unchanged. This is documentary association, not physical evidence, effective parameter accreditation, technical classification or numerical recalibration. No historical journal is rewritten. P8 remains NO-GO.
