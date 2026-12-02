@@ -553,9 +553,16 @@ def verify_p8_rust_inventory(observed, checks):
         "Extension Rust AL-06-0023 incompleta o con colisiones"
     )
     expected.update(receipt_extension)
+    require(len(expected) == 121, "Inventario Rust previo AL-06-0024 alterado")
+    bound_names = frozenset(('bound_result_recovery_and_reconciliation', 'bound_result_rejects_wrong_effective_bytes', 'bound_result_rejects_wrong_or_duplicate_supports', 'bound_result_rejects_stream_mismatch_and_truncation', 'bound_result_legacy_path_remains_compatible'))
+    bound_extension = {"crates/ardrec-executor/src/receipt_material.rs::" + name: name
+                       for name in bound_names}
+    require(len(bound_extension) == 5 and not (set(expected) & set(bound_extension)),
+            "Extension Rust AL-06-0024 incompleta o con colisiones")
+    expected.update(bound_extension)
     require(
-        len(expected) == 121
-        and len(observed) == 121
+        len(expected) == 126
+        and len(observed) == 126
         and observed == expected,
         "Inventario Rust incompleto"
     )
@@ -564,7 +571,8 @@ def verify_p8_rust_inventory(observed, checks):
         "historical_rust_tests": 73,
         "p8_r53_r54_rust_tests": 24,
         "p9_r11_rust_tests": 4,
-        "current_rust_lib_tests": 121,
+        "current_rust_lib_tests": 126,
+        "al06_bound_journal_rust_tests": 5,
         "al06_receipt_rust_tests": 3,
         "r105_rust_tests": 10,
         "r99_rust_tests": 7,
