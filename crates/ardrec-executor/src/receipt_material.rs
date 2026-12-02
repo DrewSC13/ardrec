@@ -67,6 +67,19 @@ pub fn record_content_result(
     stderr: &[u8],
     supports: &[&[u8]],
 ) -> Result<crate::journal::Recorded, MaterialRecordError> {
+    validate_content_result(raw, effective, stdout, stderr, supports)?;
+    journal
+        .record_report(raw)
+        .map_err(MaterialRecordError::Journal)
+}
+
+fn validate_content_result(
+    raw: &[u8],
+    effective: &[u8],
+    stdout: &[u8],
+    stderr: &[u8],
+    supports: &[&[u8]],
+) -> Result<(), MaterialRecordError> {
     use MaterialRecordError::InvalidMaterial;
     let message = crate::messages::decode_message(raw).map_err(|_| InvalidMaterial)?;
     let snapshot = &message["payload"]["snapshot"];
@@ -122,9 +135,279 @@ pub fn record_content_result(
     {
         return Err(InvalidMaterial);
     }
-    journal
-        .record_report(raw)
-        .map_err(MaterialRecordError::Journal)
+    Ok(())
+}
+
+/// Storage and journal failures; no failure grants operational authority.
+#[derive(Debug)]
+pub enum PersistedMaterialError {
+    /// The existing content or journal contract rejected the result.
+    Material(MaterialRecordError),
+    /// A private directory or file could not be verified or synchronized.
+    Storage(std::io::Error),
+}
+
+#[cfg(target_os = "linux")]
+mod private_material {
+    use super::{MAX_CONTENT_BYTES, content_reference};
+    use std::{
+        fs::{self, File, OpenOptions},
+        io::{self, Read, Write},
+        os::{
+            fd::AsRawFd,
+            unix::fs::{MetadataExt, OpenOptionsExt},
+        },
+        path::{Component, Path, PathBuf},
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    // Linux O_NOFOLLOW | O_NONBLOCK on the supported architectures.
+    const SAFE_FLAGS: i32 = 0x20000 | 0x800;
+
+    fn invalid() -> io::Error {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "private material contract rejected",
+        )
+    }
+
+    fn require(ok: bool) -> io::Result<()> {
+        if ok { Ok(()) } else { Err(invalid()) }
+    }
+
+    fn identity(m: &fs::Metadata) -> (u64, u64) {
+        (m.dev(), m.ino())
+    }
+
+    fn private(m: &fs::Metadata) -> bool {
+        m.uid() == rustix::process::geteuid().as_raw() && m.mode() & 0o077 == 0
+    }
+
+    fn root_metadata(path: &Path) -> io::Result<fs::Metadata> {
+        require(
+            path.is_absolute()
+                && path != Path::new("/")
+                && !path
+                    .components()
+                    .any(|c| matches!(c, Component::ParentDir | Component::CurDir)),
+        )?;
+        for p in path.ancestors() {
+            require(!fs::symlink_metadata(p)?.file_type().is_symlink())?;
+        }
+        let m = fs::symlink_metadata(path)?;
+        require(m.is_dir() && private(&m))?;
+        Ok(m)
+    }
+
+    pub(super) struct Root {
+        path: PathBuf,
+        fd: File,
+    }
+
+    impl Root {
+        pub(super) fn open(path: &Path) -> io::Result<Self> {
+            let before = root_metadata(path)?;
+            let fd = OpenOptions::new()
+                .read(true)
+                .custom_flags(SAFE_FLAGS)
+                .open(path)?;
+            require(identity(&before) == identity(&fd.metadata()?))?;
+            fd.try_lock()
+                .map_err(|_| io::Error::new(io::ErrorKind::WouldBlock, "material root locked"))?;
+            let root = Self {
+                path: path.into(),
+                fd,
+            };
+            root.check()?;
+            Ok(root)
+        }
+
+        pub(super) fn check(&self) -> io::Result<()> {
+            let m = self.fd.metadata()?;
+            require(
+                m.is_dir() && private(&m) && identity(&m) == identity(&root_metadata(&self.path)?),
+            )
+        }
+
+        pub(super) fn id(&self) -> io::Result<(u64, u64)> {
+            Ok(identity(&self.fd.metadata()?))
+        }
+
+        fn anchored(&self, name: &str) -> PathBuf {
+            PathBuf::from(format!("/proc/self/fd/{}", self.fd.as_raw_fd())).join(name)
+        }
+
+        fn filename(data: &[u8]) -> io::Result<String> {
+            let reference = content_reference(data).ok_or_else(invalid)?;
+            Ok(format!("{}.bin", &reference[7..]))
+        }
+
+        pub(super) fn verify(&self, data: &[u8]) -> io::Result<()> {
+            self.check()?;
+            let p = self.anchored(&Self::filename(data)?);
+            let mut f = OpenOptions::new()
+                .read(true)
+                .custom_flags(SAFE_FLAGS)
+                .open(&p)?;
+            let before = f.metadata()?;
+            require(
+                before.is_file()
+                    && private(&before)
+                    && before.nlink() == 1
+                    && before.len() == data.len() as u64,
+            )?;
+            let mut observed = Vec::new();
+            (&mut f)
+                .take((MAX_CONTENT_BYTES + 1) as u64)
+                .read_to_end(&mut observed)?;
+            let after = f.metadata()?;
+            let linked = fs::symlink_metadata(&p)?;
+            let same = |m: &fs::Metadata| {
+                identity(m) == identity(&before)
+                    && m.len() == before.len()
+                    && m.mode() == before.mode()
+                    && m.uid() == before.uid()
+                    && m.nlink() == 1
+                    && m.mtime() == before.mtime()
+                    && m.mtime_nsec() == before.mtime_nsec()
+                    && m.ctime() == before.ctime()
+                    && m.ctime_nsec() == before.ctime_nsec()
+            };
+            require(same(&after) && same(&linked) && observed == data)?;
+            f.sync_all()?;
+            self.check()?;
+            Ok(())
+        }
+
+        pub(super) fn put(&self, data: &[u8]) -> io::Result<()> {
+            self.check()?;
+            let p = self.anchored(&Self::filename(data)?);
+            match fs::symlink_metadata(&p) {
+                Ok(_) => {
+                    self.verify(data)?;
+                    self.fd.sync_all()?;
+                    return Ok(());
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+            // No cooperating writer can replace a name while the directory is locked.
+            // Unreferenced temporary files after a crash are not evidence.
+            let mut temp = None;
+            for _ in 0..128 {
+                let candidate = self.anchored(&format!(
+                    ".ardrec-material-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                match OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .custom_flags(SAFE_FLAGS)
+                    .open(&candidate)
+                {
+                    Ok(f) => {
+                        temp = Some((candidate, f));
+                        break;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                    Err(e) => return Err(e),
+                }
+            }
+            let (tmp, mut f) = temp.ok_or_else(invalid)?;
+            let result = (|| {
+                f.write_all(data)?;
+                f.sync_all()?;
+                self.check()?;
+                // Hard-link installation is atomic and cannot replace an existing object.
+                fs::hard_link(&tmp, &p)?;
+                fs::remove_file(&tmp)?;
+                self.fd.sync_all()?;
+                self.verify(data)
+            })();
+            // A failure after installation is fail-closed; never delete the content name.
+            if result.is_err() {
+                let _ = fs::remove_file(&tmp);
+            }
+            result
+        }
+    }
+}
+
+/// Two existing private, distinct Linux material roots, locked for one writer.
+/// Byte files use `<sha256>.bin`, compatible with Python R361 and AL-06-0023.
+#[cfg(target_os = "linux")]
+pub struct PrivateMaterialStore {
+    supports: private_material::Root,
+    parameters: private_material::Root,
+}
+
+#[cfg(target_os = "linux")]
+impl PrivateMaterialStore {
+    /// Open existing private roots; never create, chmod or replace a directory.
+    pub fn open(
+        support_root: &std::path::Path,
+        parameter_root: &std::path::Path,
+    ) -> std::io::Result<Self> {
+        if support_root.starts_with(parameter_root) || parameter_root.starts_with(support_root) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "material roots overlap",
+            ));
+        }
+        let supports = private_material::Root::open(support_root)?;
+        let parameters = private_material::Root::open(parameter_root)?;
+        if supports.id()? == parameters.id()? {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "material roots overlap",
+            ));
+        }
+        Ok(Self {
+            supports,
+            parameters,
+        })
+    }
+
+    /// Retain a nonempty declared descriptor with its expected content identity.
+    /// The caller must separately bind this reference to the frozen request/catalog.
+    pub fn put_declared_parameters(&self, reference: &str, data: &[u8]) -> std::io::Result<()> {
+        if data.is_empty() || content_reference(data).as_deref() != Some(reference) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "declared parameter reference mismatch",
+            ));
+        }
+        self.parameters.put(data)
+    }
+}
+
+/// Verify supplied content, persist and re-read bytes, then register the result.
+/// Orphan objects are possible if the journal rejects or an interruption occurs.
+/// No orphan establishes execution, and no physical observation is accredited.
+#[cfg(target_os = "linux")]
+pub fn record_persisted_result(
+    store: &PrivateMaterialStore,
+    journal: &mut crate::journal::TechnicalJournal,
+    raw: &[u8],
+    effective: &[u8],
+    stdout: &[u8],
+    stderr: &[u8],
+    supports: &[&[u8]],
+) -> Result<crate::journal::Recorded, PersistedMaterialError> {
+    use PersistedMaterialError::{Material, Storage};
+    validate_content_result(raw, effective, stdout, stderr, supports).map_err(Material)?;
+    store.parameters.put(effective).map_err(Storage)?;
+    for bytes in [stdout, stderr].into_iter().chain(supports.iter().copied()) {
+        store.supports.put(bytes).map_err(Storage)?;
+    }
+    store.parameters.verify(effective).map_err(Storage)?;
+    for bytes in [stdout, stderr].into_iter().chain(supports.iter().copied()) {
+        store.supports.verify(bytes).map_err(Storage)?;
+    }
+    record_content_result(journal, raw, effective, stdout, stderr, supports).map_err(Material)
 }
 
 #[cfg(test)]
@@ -298,5 +581,165 @@ mod bound_tests {
         let raw = encode_message(&report).unwrap();
         assert_eq!(journal.record_report(&raw).unwrap(), Recorded::New);
         assert_eq!(journal.result("ATT-1").unwrap(), Some(raw));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn private_roots(d: &Directory) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::DirBuilderExt;
+        let s = d.0.join("supports");
+        let p = d.0.join("parameters");
+        for root in [&s, &p] {
+            fs::DirBuilder::new().mode(0o700).create(root).unwrap();
+        }
+        (s, p)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn object(root: &std::path::Path, data: &[u8]) -> PathBuf {
+        root.join(format!("{}.bin", &content_reference(data).unwrap()[7..]))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn persist(
+        store: &super::PrivateMaterialStore,
+        journal: &mut TechnicalJournal,
+        report: &Value,
+        data: &[u8],
+    ) -> Result<Recorded, super::PersistedMaterialError> {
+        super::record_persisted_result(
+            store,
+            journal,
+            &encode_message(report).unwrap(),
+            data,
+            b"stdout",
+            b"",
+            &[b"support"],
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn persisted_result_retains_and_recovers_bytes() {
+        use std::os::unix::fs::MetadataExt;
+        let (d, mut journal, report) = setup();
+        let (s, p) = private_roots(&d);
+        let store = super::PrivateMaterialStore::open(&s, &p).unwrap();
+        store
+            .put_declared_parameters(&content_reference(b"declared").unwrap(), b"declared")
+            .unwrap();
+        assert_eq!(
+            persist(&store, &mut journal, &report, b"parameters").unwrap(),
+            Recorded::New
+        );
+        for (root, bytes) in [
+            (&p, b"declared".as_slice()),
+            (&p, b"parameters".as_slice()),
+            (&s, b"stdout".as_slice()),
+            (&s, b"".as_slice()),
+            (&s, b"support".as_slice()),
+        ] {
+            let file = object(root, bytes);
+            assert_eq!(fs::read(&file).unwrap(), bytes);
+            let m = fs::metadata(&file).unwrap();
+            assert_eq!(m.mode() & 0o777, 0o600);
+            assert_eq!(m.nlink(), 1);
+        }
+        let n = journal.sequence().unwrap();
+        let leftover = s.join(".interrupted-link-fixture");
+        fs::hard_link(object(&s, b"support"), &leftover).unwrap();
+        assert!(persist(&store, &mut journal, &report, b"parameters").is_err());
+        assert_eq!(journal.sequence().unwrap(), n);
+        fs::remove_file(leftover).unwrap();
+        drop(store);
+        drop(journal);
+        let store = super::PrivateMaterialStore::open(&s, &p).unwrap();
+        let mut journal = TechnicalJournal::open(d.0.join("store")).unwrap();
+        assert_eq!(
+            persist(&store, &mut journal, &report, b"parameters").unwrap(),
+            Recorded::Replay
+        );
+        assert_eq!(journal.sequence().unwrap(), n);
+        assert_eq!(
+            journal.result("ATT-1").unwrap(),
+            Some(encode_message(&report).unwrap())
+        );
+        let answer = journal
+            .answer(
+                &encode_message(&fixture("query")).unwrap(),
+                "ANSWER-1",
+                "2026-10-19T12:00:20Z",
+            )
+            .unwrap();
+        assert_eq!(answer.result, Some(encode_message(&report).unwrap()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn persisted_result_wrong_material_no_write() {
+        let (d, mut journal, report) = setup();
+        let (s, p) = private_roots(&d);
+        let store = super::PrivateMaterialStore::open(&s, &p).unwrap();
+        assert!(persist(&store, &mut journal, &report, b"wrong").is_err());
+        assert!(
+            store
+                .put_declared_parameters(&content_reference(b"declared").unwrap(), b"wrong")
+                .is_err()
+        );
+        assert_eq!(fs::read_dir(s).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(p).unwrap().count(), 0);
+        assert_eq!(journal.sequence().unwrap(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn persisted_result_corrupt_object_blocks_journal() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, mut journal, report) = setup();
+        let (s, p) = private_roots(&d);
+        let target = object(&s, b"support");
+        fs::write(&target, b"corrupt").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        let store = super::PrivateMaterialStore::open(&s, &p).unwrap();
+        assert!(persist(&store, &mut journal, &report, b"parameters").is_err());
+        assert_eq!(fs::read(target).unwrap(), b"corrupt");
+        assert_eq!(journal.sequence().unwrap(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn persisted_result_rejects_symlink_and_concurrent_root() {
+        use std::os::unix::fs::symlink;
+        let (d, mut journal, report) = setup();
+        let (s, p) = private_roots(&d);
+        let target = object(&s, b"support");
+        symlink(d.0.join("missing"), &target).unwrap();
+        let store = super::PrivateMaterialStore::open(&s, &p).unwrap();
+        assert!(super::PrivateMaterialStore::open(&s, &p).is_err());
+        assert!(persist(&store, &mut journal, &report, b"parameters").is_err());
+        assert!(
+            fs::symlink_metadata(target)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(journal.sequence().unwrap(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn persisted_result_journal_rejection_leaves_uncredited_objects() {
+        let (d, mut journal, mut report) = setup();
+        let (s, p) = private_roots(&d);
+        let store = super::PrivateMaterialStore::open(&s, &p).unwrap();
+        report["record_id"] = json!("OTHER");
+        assert!(persist(&store, &mut journal, &report, b"parameters").is_err());
+        assert_eq!(journal.sequence().unwrap(), 1);
+        assert!(journal.result("ATT-1").unwrap().is_none());
+        assert_eq!(fs::read(object(&s, b"support")).unwrap(), b"support");
+        report["record_id"] = json!("REG-1");
+        assert_eq!(
+            persist(&store, &mut journal, &report, b"parameters").unwrap(),
+            Recorded::New
+        );
     }
 }

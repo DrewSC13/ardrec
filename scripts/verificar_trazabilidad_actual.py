@@ -560,9 +560,16 @@ def verify_p8_rust_inventory(observed, checks):
     require(len(bound_extension) == 5 and not (set(expected) & set(bound_extension)),
             "Extension Rust AL-06-0024 incompleta o con colisiones")
     expected.update(bound_extension)
+    require(len(expected) == 126, "Inventario Rust previo AL-06-0025 alterado")
+    persisted_names = frozenset(('persisted_result_retains_and_recovers_bytes', 'persisted_result_wrong_material_no_write', 'persisted_result_corrupt_object_blocks_journal', 'persisted_result_rejects_symlink_and_concurrent_root', 'persisted_result_journal_rejection_leaves_uncredited_objects'))
+    persisted_extension = {"crates/ardrec-executor/src/receipt_material.rs::" + name: name
+                           for name in persisted_names}
+    require(len(persisted_extension) == 5 and not (set(expected) & set(persisted_extension)),
+            "Extension Rust AL-06-0025 incompleta o con colisiones")
+    expected.update(persisted_extension)
     require(
-        len(expected) == 126
-        and len(observed) == 126
+        len(expected) == 131
+        and len(observed) == 131
         and observed == expected,
         "Inventario Rust incompleto"
     )
@@ -571,7 +578,8 @@ def verify_p8_rust_inventory(observed, checks):
         "historical_rust_tests": 73,
         "p8_r53_r54_rust_tests": 24,
         "p9_r11_rust_tests": 4,
-        "current_rust_lib_tests": 126,
+        "current_rust_lib_tests": 131,
+        "al06_persisted_material_rust_tests": 5,
         "al06_bound_journal_rust_tests": 5,
         "al06_receipt_rust_tests": 3,
         "r105_rust_tests": 10,
