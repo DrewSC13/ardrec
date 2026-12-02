@@ -242,6 +242,21 @@ jobs:
               raise SystemExit("AL06_ADMISSION_FAIL")
           print("AL06_SOURCE_BOUND_ADMISSION=12/12")
           PYAL06ADMISSION
+
+      - name: AL-06 receipt-bound counterfactual recalibration / Recalibracion contrafactual
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06CF'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_native_counterfactual.py")
+          if loader.errors or suite.countTestCases() != 12:
+              raise SystemExit("AL06_CF_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 12):
+              raise SystemExit("AL06_CF_FAIL")
+          print("AL06_COUNTERFACTUAL=12/12")
+          PYAL06CF
       - name: AL-07 live kernel peer and strict reconciliation / Identidad efectiva y conciliacion
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL07LIVE'
