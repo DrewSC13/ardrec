@@ -248,3 +248,140 @@ def publish_reviewed_preparation(store_path, *, report, expected_report_sha256,
                        'operational_dispatch':False, 'p8':'NO-GO'}
             receipt['sha256'] = digest(receipt)
             return receipt
+
+
+def publish_reviewed_result(store_path, *, report, expected_report_sha256,
+                            expected_candidate_sha256, reference,
+                            expected_request_sha256, expected_terminal_report_sha256,
+                            expected_result_sha256, lifecycle_kwargs,
+                            expected_lifecycle_sha256):
+    """Incorporate one already staged, resolved case receipt, not technical truth.
+
+    A6 still evaluates documentary sources only. Existing native transition
+    guards must have been satisfied by the caller; this route creates none.
+    The full result (if available) must be recovered from the native journal
+    or its durable reconciliation history. No execution or new query occurs.
+    The caller retains the exact review; recovery after a commit error is
+    mandatory rather than automatic reapplication.
+    """
+    from hashlib import sha256
+    from ardrec.persistence import codec
+    from ardrec.state import ServicePhase, Transition
+    from ardrec.contracts import ND
+    from ardrec.reconciliation import inspect_recovery
+    from ardrec.messages import decode_message
+    for pin in (expected_candidate_sha256, expected_request_sha256,
+                expected_terminal_report_sha256):
+        fingerprint(pin)
+    if expected_result_sha256 is not None:
+        fingerprint(expected_result_sha256)
+    kwargs = deepcopy(lifecycle_kwargs)
+    review = deepcopy(report)
+    verify(review, expected_report_sha256, store_path, lifecycle_kwargs=kwargs,
+           expected_lifecycle_sha256=expected_lifecycle_sha256)
+    need(review['hypotheses_sha256'] is None and review['published_generation'] is None,
+         'AL06_RESULT_REVIEW_SCOPE')
+    native = kwargs['chain_kwargs']['family_kwargs']['support_kwargs']['provenance_kwargs']
+    catalog = native['catalog']
+    event = 'A9I-' + expected_report_sha256
+    with AnalyticalArchive(native['archive_path']) as archive:
+        with DurableStore.open(store_path, record_id=catalog['record_id'],
+                configuration_sha256=catalog['configuration_sha256'],
+                expected_head=native['expected_head'], analytical_archive=archive,
+                semantic_sources=native['semantic_sources'],
+                expected_semantic_source_sha256=native['expected_semantic_source_sha256']) as store:
+            pins = dict(expected_head=review['head_sha256'], expected_snapshot=review['snapshot_sha256'],
+                        expected_source=review['source_sha256'])
+            current = consumers.consume(store, **pins)
+            need(current['sha256'] == review['consumer_sha256'] and
+                 current['current_state_sha256'] == review['current_state_sha256'], 'AL06_RESULT_REVIEW_CHANGED')
+            state = store.state
+            pending = [a for a in state.attempts if a.pending]
+            need(len(pending) == 1, 'AL06_RESULT_ONE_ATTEMPT')
+            attempt = pending[0]
+            req = attempt.identity
+            need(req['scope'] == 'attempt' and attempt.technical_resolved and attempt.reports,
+                 'AL06_RESULT_UNRESOLVED')
+            decision = inspect_recovery(store)
+            need(decision.action == 'READY_FOR_VALIDATION' and decision.open_query is None and
+                 decision.attempt_id == req['attempt_id'] and not decision.new_execution_authorized,
+                 'AL06_RESULT_RECONCILIATION')
+            need(sha256(attempt.request).hexdigest() == expected_request_sha256 and
+                 sha256(attempt.reports[-1].message).hexdigest() == expected_terminal_report_sha256,
+                 'AL06_RESULT_ATTEMPT_PIN')
+            snapshot = attempt.snapshot
+            phase = snapshot['phase']
+            need(phase in {'completed','not_started'}, 'AL06_RESULT_PHASE')
+            started = phase == 'completed'
+            if started:
+                need(snapshot['start']['status'] == 'VERIFICADO' and
+                     snapshot['termination']['status'] == 'VERIFICADO' and
+                     snapshot['cleanup']['status'] in {'completed','not_required'} and
+                     snapshot['result']['status'] == 'DISPONIBLE' and decision.result is not None,
+                     'AL06_RESULT_FACTS')
+                result = decode_message(decision.result)
+                need(result['message_type'] == 'execution_result' and
+                     result['attempt_id'] == req['attempt_id'] and
+                     result['message_id'] == snapshot['result']['reference'] and
+                     sha256(decision.result).hexdigest() == expected_result_sha256,
+                     'AL06_RESULT_FULL_PIN')
+                steps = (Transition.ACREDITAR_INICIO, Transition.VALIDAR_RESULTADO,
+                         Transition.APLICAR_RESULTADO, Transition.CONTINUAR)
+            else:
+                need(snapshot['start']['status'] == 'NO_INICIADO' and
+                     snapshot['termination']['status'] == 'NO_APLICA' and
+                     snapshot['cleanup']['status'] == 'not_required' and
+                     snapshot['result']['status'] == 'NO_DISPONIBLE' and
+                     decision.result is None and expected_result_sha256 is None,
+                     'AL06_RESULT_ABSENCE')
+                steps = (Transition.APLICAR_NO_INICIO, Transition.CONTINUAR)
+            old = {s.service_scenario_id:s for s in state.confirmed.services}
+            sid = req['service_scenario_id']
+            for service in state.services:
+                previous = old[service.service_scenario_id]
+                if service.service_scenario_id == sid:
+                    need(previous.phase is ServicePhase.PENDIENTE and
+                         service.phase is ServicePhase.PENDIENTE and
+                         tuple(x.transition for x in service.local_trace) == steps,
+                         'AL06_RESULT_STAGED_EFFECTS')
+                else:
+                    need(service == previous, 'AL06_RESULT_FOREIGN_TRANSITION')
+            g = state.confirmed.generation
+            need(g == review['generation'], 'AL06_RESULT_GENERATION')
+            args = dict(expected_generation=g, reference=reference, event=event)
+            candidate = store.preview_analytical_semantics(**args)
+            need(candidate.snapshot_sha256 == expected_candidate_sha256 and candidate.complete_catalog and
+                 not candidate.technical_truth_accredited and not candidate.dispatch_allowed,
+                 'AL06_RESULT_CANDIDATE_PIN')
+            need(all(isinstance(p.analysis.recalibrated_risk, ND) for p in candidate.projections),
+                 'AL06_RESULT_RISK_PROMOTION')
+            pin = archive.store(candidate.projections, candidate.manifest,
+                expected_manifest_sha256=sha256(candidate.manifest).hexdigest(),
+                load_object=dict(candidate.objects).__getitem__)
+            need(pin == expected_candidate_sha256, 'AL06_RESULT_ARCHIVE_PIN')
+            need(consumers.consume(store, **pins) == current and
+                 store.preview_analytical_semantics(**args) == candidate and
+                 inspect_recovery(store) == decision, 'AL06_RESULT_CHANGED')
+            store.publish_analytical_semantics(**args, snapshot_sha256=pin)
+            confirmed = store.state
+            incorporated = [a for a in confirmed.attempts if a.identity['attempt_id'] == req['attempt_id']]
+            need(len(incorporated) == 1 and incorporated[0].incorporation is not None and
+                 incorporated[0].incorporation.event_reference == event and
+                 incorporated[0].incorporation.generation == g+1 and
+                 confirmed.incorporated_execution_count == state.incorporated_execution_count + int(started) and
+                 not confirmed.pending_attempts and confirmed.confirmed.generation == g+1 and
+                 store.analytical_snapshot_sha256 == pin and
+                 codec.digest(codec.canonical(codec.pack(confirmed))) == candidate.state_sha256,
+                 'AL06_RESULT_NATIVE_RESULT')
+            receipt = {'schema':'ardrec-al06-reviewed-result-1', 'review_sha256':expected_report_sha256,
+                       'event':event, 'reference':reference, 'generation':g+1,
+                       'attempt_id':req['attempt_id'], 'service_scenario_id':sid,
+                       'request_sha256':expected_request_sha256,
+                       'terminal_report_sha256':expected_terminal_report_sha256,
+                       'result_sha256':expected_result_sha256, 'start_count_increment':int(started),
+                       'previous_head_sha256':pins['expected_head'], 'head_sha256':store.head_sha256,
+                       'snapshot_sha256':pin, 'source_sha256':candidate.source_sha256,
+                       'technical_truth_accredited':False, 'confirmed_rf':None,
+                       'operational_dispatch':False, 'p8':'NO-GO'}
+            receipt['sha256'] = digest(receipt)
+            return receipt
