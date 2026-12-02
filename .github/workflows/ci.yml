@@ -2158,6 +2158,21 @@ jobs:
       - name: Verificar identidad del par / Verify peer identity
         run: python3 scripts/verificar_identidad_par.py
 
+      - name: AL-06 vertical persisted material / Material persistido Python-Rust
+        run: |
+          cargo build --locked --offline --package ardrec-executor --example al06_material_vertical
+          ARDREC_AL06_VERTICAL="$PWD/target/debug/examples/al06_material_vertical" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06VERTICAL'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_material_vertical.py")
+          if loader.errors or suite.countTestCases() != 5:
+              raise SystemExit("AL06_VERTICAL_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 5):
+              raise SystemExit("AL06_VERTICAL_FAIL")
+          print("AL06_VERTICAL=5/5")
+          PYAL06VERTICAL
       - name: AL-07 supervised Rust child reconciliation / Conciliacion supervisada Rust
         run: |
           cargo build --locked --offline --package ardrec-executor --example journal_probe --example al07_reconciliation_worker
