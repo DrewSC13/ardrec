@@ -105,7 +105,34 @@ def validate_catalog(catalog, expected_catalog_sha256):
     return catalog, index
 
 
-def attempt_provenance(attempt, bindings):
+def _reconciled_full_result(attempt, history):
+    """Recover only the exact terminal reply from a replayed journal.
+
+    No search by attempt ID alone and no fallback to an older response.
+    The journal reducer has already checked request/result correlation.
+    """
+    terminal = attempt.reports[-1]
+    if terminal.query is None:
+        return None
+    matches = [entry for entry in history if entry['query'] == terminal.query]
+    if not matches:
+        return None
+    require(len(matches) == 1, "RECONCILED_QUERY_AMBIGUOUS")
+    reply = matches[0]['reply']
+    if reply is None or reply['response'] != terminal.message or reply['result'] is None:
+        return None
+    raw = reply['result']
+    message = decode_message(raw)
+    from ardrec.messages import correlate
+    correlate(attempt.identity, message)
+    require(message['message_type'] == 'execution_result'
+            and message['message_id'] == attempt.snapshot['result']['reference']
+            and message['payload']['snapshot']['phase'] == attempt.snapshot['phase'],
+            "RECONCILED_RESULT_MISMATCH")
+    return raw
+
+
+def attempt_provenance(attempt, bindings, *, history=()):
 
     request = attempt.identity
 
@@ -205,12 +232,16 @@ def attempt_provenance(attempt, bindings):
         attempt.reports[-1].message
     )
 
-    # A status report cannot substitute for the full
-    # result carrying the declared support inventory.
+    # Preserve the terminal report digest used by A9 counters. The exact
+    # reconciled result and query receive independent documentary identities.
     if final_message["message_type"] != "execution_result":
-
-        row["status"] = "FULL_RESULT_REQUIRED"
-        return row
+        raw = _reconciled_full_result(attempt, history)
+        if raw is None:
+            row["status"] = "FULL_RESULT_REQUIRED"
+            return row
+        final_message = decode_message(raw)
+        row["reconciled_result_sha256"] = byte_hash(raw)
+        row["reconciliation_query_sha256"] = byte_hash(attempt.reports[-1].query)
 
     outcome = final_message["payload"]["outcome"]
 
@@ -327,6 +358,9 @@ def build(
 
         non_case_attempts = 0
 
+        # Only the successfully replayed, temporally current native history
+        # supplies reconciled results; older structural reports remain readable.
+        history = store.reconciliation_history if store.temporal_status == "PASS" else ()
         for attempt in state.attempts:
 
             if attempt.identity["scope"] != "attempt":
@@ -335,7 +369,7 @@ def build(
                 continue
 
             rows.append(
-                attempt_provenance(attempt, bindings)
+                attempt_provenance(attempt, bindings, history=history)
             )
 
         rows.sort(
