@@ -1,6 +1,6 @@
 //! Fixed DEV support-byte verification. No paths, sockets or command dispatch.
+use ardrec_executor::receipt_material::content_reference;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::io::{self, Read};
 
@@ -10,9 +10,11 @@ fn receipt(input: &[u8]) -> Result<serde_json::Value, &'static str> {
     if input.is_empty() || input.len() > LIMIT {
         return Err("local input length invalid");
     }
+    let reference = content_reference(input).ok_or("content length invalid")?;
+    let pin = reference.strip_prefix("sha256:").ok_or("invalid prefix")?;
     Ok(json!({
         "schema": "ARDREC-R391-SUPPORT-DIGEST-v1",
-        "sha256": format!("{:x}", Sha256::digest(input)),
+        "sha256": pin,
         "bytes": input.len()
     }))
 }
