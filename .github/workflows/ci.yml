@@ -198,6 +198,21 @@ jobs:
           print("AL06_A9_REVIEWED_PREPARATION=8/8")
           PYAL06A9
 
+      - name: AL-06 reviewed native result / Incorporacion nativa revisada
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06RESULT'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_reviewed_result.py")
+          if loader.errors or suite.countTestCases() != 10:
+              raise SystemExit("AL06_RESULT_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 10):
+              raise SystemExit("AL06_RESULT_FAIL")
+          print("AL06_RESULT_REVIEWED_INCORPORATION=10/10")
+          PYAL06RESULT
+
       - name: AL-07 live kernel peer and strict reconciliation / Identidad efectiva y conciliacion
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL07LIVE'
