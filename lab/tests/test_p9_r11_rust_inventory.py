@@ -54,8 +54,28 @@ class P9R11InventoryTests(unittest.TestCase):
         self.assertEqual(result['r99_rust_tests'], 7)
         # R105 incorpora diez pruebas SSHv2, sin modificar las 108 anteriores.
         self.assertEqual(result['r105_rust_tests'], 10)
-        self.assertEqual(result['current_rust_lib_tests'], 118)
+        self.assertEqual(result['current_rust_lib_tests'], 121)
+        self.assertEqual(result['al06_receipt_rust_tests'], 3)
         self.assertFalse(result['historical_inventory_changed'])
+
+        # Exercise the exact new extension without changing existing test IDs.
+        prefix = 'crates/ardrec-executor/src/receipt_material.rs::'
+        names = {'known_reference', 'empty_support_reference', 'bounded_reference'}
+        self.assertEqual({k[len(prefix):] for k in self.observed if k.startswith(prefix)}, names)
+        for name in sorted(names):
+            with self.subTest(name=name):
+                missing = dict(self.observed)
+                missing.pop(prefix + name)
+                with self.assertRaisesRegex(ValueError, 'Inventario Rust incompleto'):
+                    CHECKER.verify_p8_rust_inventory(missing, self.checks)
+                renamed = dict(missing)
+                renamed[prefix + name + '_renamed'] = name + '_renamed'
+                with self.assertRaisesRegex(ValueError, 'Inventario Rust incompleto'):
+                    CHECKER.verify_p8_rust_inventory(renamed, self.checks)
+        extra = dict(self.observed)
+        extra[prefix + 'unregistered'] = 'unregistered'
+        with self.assertRaisesRegex(ValueError, 'Inventario Rust incompleto'):
+            CHECKER.verify_p8_rust_inventory(extra, self.checks)
 
     def test_missing_r105_ssh_method_fails_closed(self):
         minus = dict(self.observed)
