@@ -1,0 +1,55 @@
+"""A10 retained native snapshot consultation; synthetic input, no dispatch."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+import unittest
+from copy import deepcopy
+from ardrec.coordination import native_dev_query as q, native_analytical_consumers as consumer, native_receipt_material as receipts
+from ardrec.evidence import native_evidence_provenance as provenance
+from ardrec.analytics.exact_preview import canonical
+import test_al06_semantic_publication as fixtures
+
+class NativeQueryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        old=os.umask(0o077); cls.addClassCleanup(os.umask,old)
+        tmp=TemporaryDirectory(prefix='ardrec-query-fixture-');cls.addClassCleanup(tmp.cleanup)
+        cls.root=Path(tmp.name).resolve();f=fixtures.AL06SemanticPublicationTests();f.setUp();cls.addClassCleanup(f.doCleanups)
+        s=f.create();head=s.head_sha256;snap=s.analytical_snapshot_sha256;source=f.initial.source_sha256
+        v=consumer.consume(s,expected_head=head,expected_snapshot=snap,expected_source=source);s.close();f.archive.close()
+        for name,src in [('native-store',f.path),('native-archive',f.root/'archive')]:
+            shutil.copytree(src,cls.root/name)
+        for name in q.DIRS[2:]: (cls.root/name).mkdir(mode=0o700,parents=True)
+        kw=dict(catalog=f.bundle['catalog'],expected_catalog_sha256=f.bundle['expected_catalog_sha256'],expected_head=head,archive_path=cls.root/'native-archive',expected_snapshot=snap,**f.mode())
+        p=provenance.build(cls.root/'native-store',**kw)
+        m=receipts.build(cls.root/'native-store',provenance_kwargs=kw,support_root=cls.root/q.DIRS[2],parameter_root=cls.root/q.DIRS[3])
+        cls.bundle={'schema':q.SCHEMA+'-input','scope':'RETAINED_DEV_SNAPSHOT_ONLY','sources':q.source_documents(f.bundle),
+                    'pins':{'head_sha256':head,'snapshot_sha256':snap,'source_sha256':source,'consumer_sha256':v['sha256'],'provenance_sha256':p['sha256'],'receipt_material_sha256':m['sha256']},'files':q.scan(cls.root)}
+    def document(self,doc):
+        p=self.root/(self._testMethodName+'.json');raw=canonical(doc)
+        with p.open('xb') as f:f.write(raw)
+        p.chmod(0o600);return p,hashlib.sha256(raw).hexdigest()
+    def test_real_recovery_query(self):
+        path,pin=self.document(self.bundle);before=q.scan(self.root)
+        report=q.query(self.root,path,pin)
+        self.assertEqual(report['generation'],0);self.assertEqual(report['head_sha256'],self.bundle['pins']['head_sha256'])
+        self.assertEqual(len(report['services']),2);self.assertTrue(all(len(x['role_pins'])==7 for x in report['services']))
+        self.assertIsNone(report['confirmed_rf']);self.assertFalse(report['operational_dispatch']);self.assertEqual(report['p8'],'NO-GO')
+        self.assertEqual(before,q.scan(self.root));self.assertIn('GENERACION=0',q.render(report));self.assertIn('MODO=REPLAY_NO_FRESCO',q.render(report))
+    def test_wrong_bundle_pin(self):
+        path,_=self.document(self.bundle)
+        with self.assertRaisesRegex(ValueError,'A10_BUNDLE_PIN'):q.query(self.root,path,'0'*64)
+    def test_wrong_inventory_pin(self):
+        b=deepcopy(self.bundle);b['files'][next(iter(b['files']))]='0'*64;path,pin=self.document(b)
+        with self.assertRaisesRegex(ValueError,'A10_ORIGINAL_INVENTORY'):q.query(self.root,path,pin)
+    def test_wrong_consumer_pin(self):
+        b=deepcopy(self.bundle);b['pins']['consumer_sha256']='0'*64;path,pin=self.document(b)
+        before=q.scan(self.root)
+        with self.assertRaisesRegex(ValueError,'A10_REPORT_PINS'):q.query(self.root,path,pin)
+        self.assertEqual(before,q.scan(self.root))
+    def test_source_roundtrip(self):
+        sources=q.rebuild(self.bundle['sources']);self.assertEqual(q.source_documents(sources),self.bundle['sources'])
+        self.assertEqual(set(sources),set(self.bundle['sources']))

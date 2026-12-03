@@ -348,6 +348,21 @@ jobs:
           print("AL06_READ_LIFECYCLE=8/8")
           PYAL06BRIDGE
 
+      - name: AL-06 retained native A10 / Consulta nativa retenida
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06QUERY'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_native_query.py")
+          if loader.errors or suite.countTestCases() != 5:
+              raise SystemExit("AL06_QUERY_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 5):
+              raise SystemExit("AL06_QUERY_FAIL")
+          print("AL06_NATIVE_QUERY=5/5")
+          PYAL06QUERY
+
       - name: AL-06 read evidence sufficiency / Suficiencia documental de lectura
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06SUFF'
