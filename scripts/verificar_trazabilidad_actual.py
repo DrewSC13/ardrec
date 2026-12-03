@@ -632,6 +632,10 @@ def verify_al06_reviewed_sources(root):
             'Fuente AL-06-0038 modificada: lab/tests/test_al06_material_vertical.py')
     require(hashlib.sha256(relative(root, 'docs/AL-06-0040-cli-vertical-acceptance.md').read_bytes()).hexdigest() == '8a915b63a0d0e654ee5a6b0fd78317aed58f9efe9c0752cfde85e7026a8e4bef',
             'Fuente AL-06-0040 modificada: docs/AL-06-0040-cli-vertical-acceptance.md')
+    # AL-06-0044: native mathematical hypothesis successors.
+    al06_0044 = {'src/ardrec/coordination/native_dev_query.py': '26acd30b93ee2b7c12a397139c9e8219802e7f7b86b094d96e3b40969882e230', 'lab/tests/test_al06_native_query.py': 'a65afa9a0648fa42878228671c2260bf3fd64275eb1d00647ac9333a8ceef46b'}
+    require(hashlib.sha256(relative(root, 'docs/AL-06-0044-native-hypothesis-query.md').read_bytes()).hexdigest() == '3e1710c26715827add0bbc7d235ed6390da9f4577d592769796ff5157bf8de2d',
+            'Fuente AL-06-0044 modificada: docs/AL-06-0044-native-hypothesis-query.md')
     # AL-06-0043: native abstention review successors.
     al06_0043 = {'src/ardrec/coordination/native_dev_query.py': '05fa3afbcffdf67c60099a55f6803d7a3d325a272b5e9d5ad698b4780f5fdba6', 'lab/tests/test_al06_native_query.py': '5b0856687635a82842a0fc2b024c1ebcb77185864d6d4adf8b35bbd468a28d9a'}
     require(hashlib.sha256(relative(root, 'docs/AL-06-0043-native-decision-review.md').read_bytes()).hexdigest() == '497bb0d9834a14bf668ca7a562b96adff9203c3ebf95297a4c85c7229e1a84f0',
@@ -650,7 +654,7 @@ def verify_al06_reviewed_sources(root):
     # AL-06-0036: exact reviewed successors; retain AL-06-0032 pins above/below.
     al06_0036 = {'src/ardrec/coordination/native_dev_query.py': 'c602b51245da8f0af08b596c7a9f1f9de4d3605d3138445bdf538f001d3f99bb', 'lab/tests/test_al06_native_query.py': 'ca53461c6937f46f9519bb5cc4e4060a15d15323c1bf9bd9e36233a00b599191'}
     for path, digest in {'src/ardrec/__main__.py': '1e7b7efdc02bfdd5ff9d7a8ff89d31f6f775bac7383a60956f34c0302b977c65', 'src/ardrec/coordination/native_dev_query.py': '1bb2040c94a8cd81e831c7aa8a8d892dc26393df1396e25da9e7bd094a7103b8', 'lab/tests/test_al06_native_query.py': '864693df7b8f8887b4843856867edc0063c8949c9da5ff879686646e1fe5e549', 'docs/AL-06-0032-native-query.md': '3987942146ef2644f49182af9687addced38c28297d684c7cd9955bec2c259e5'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0043.get(path, al06_0041.get(path, al06_0039.get(path, al06_0037.get(path, al06_0036.get(path, digest))))),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0044.get(path, al06_0043.get(path, al06_0041.get(path, al06_0039.get(path, al06_0037.get(path, al06_0036.get(path, digest)))))),
                 'Fuente AL-06-0032/0036 modificada: ' + path)
     require(hashlib.sha256(relative(root, 'docs/AL-06-0036-native-analysis-export.md').read_bytes()).hexdigest() == '971bdc7d095e2b04d15d7493bfdfa92a992a0443d455da37c3051e4e742bcbfa',
             'Fuente AL-06-0036 modificada: ' + 'docs/AL-06-0036-native-analysis-export.md')

@@ -230,7 +230,63 @@ def decision_review(report, expected):
     out['sha256']=digest(out);return out
 
 
-def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,include_decision=False):
+MODEL_CONTEXT=('record_id','execution_id','configuration_sha256','generation',
+               'head_sha256','snapshot_sha256','source_sha256','current_state_sha256')
+MODEL_SCHEMA=SCHEMA+'-hypothesis-input-1'
+
+
+def read_hypotheses(path, expected):
+    raw=read_private(Path(path),2*1024*1024)
+    need(hashlib.sha256(raw).hexdigest()==pin(expected),'A10_HYPOTHESIS_PIN')
+    doc=parse(raw)
+    need(canonical(doc)==raw,'A10_HYPOTHESIS_NONCANONICAL')
+    return doc,expected
+
+
+def evaluate_hypotheses(consumer, characterizations, model_input):
+    """Explicit mathematical assumptions against the verified snapshot only.
+
+    Reuse A7; never treat a hypothetical revision as a receipt or A6 admission.
+    The caller supplies the locked native consumer and characterization objects.
+    No numerical publication, A8 transition or execution authorization occurs.
+    """
+    from ardrec.coordination import native_risk_integration as risk
+    from fractions import Fraction
+    doc,expected=model_input
+    need(type(doc) is dict and digest(doc)==pin(expected),'A10_HYPOTHESIS_PIN')
+    need(set(doc)=={'schema','scope','consumer_sha256','models',*MODEL_CONTEXT}
+         and doc['schema']==MODEL_SCHEMA and doc['scope']=='MATHEMATICAL_HYPOTHESIS_ONLY',
+         'A10_HYPOTHESIS_SCHEMA')
+    need(all(doc[k]==consumer[k] for k in MODEL_CONTEXT)
+         and doc['consumer_sha256']==consumer['sha256'],'A10_HYPOTHESIS_CONTEXT')
+    need(consumer['native_semantics_verified'] is True and consumer['operational_authority'] is False
+         and consumer['dispatch_allowed'] is False and consumer['technical_truth_accredited'] is False
+         and consumer['p8']=='NO-GO','A10_HYPOTHESIS_BOUNDARY')
+    models=doc['models']; units={u['service_scenario_id']:u for u in consumer['services']}
+    need(type(models) is dict and 0<len(models)<=len(units) and set(models)<=set(units)
+         and set(characterizations)==set(units),'A10_HYPOTHESIS_SERVICE_SCOPE')
+    rows=[]
+    for sid in sorted(models):
+        unit=units[sid]; conditions=[c['condition_id'] for c in unit['evidence_conditions']]
+        need(conditions and len(conditions)==len(set(conditions)),'A10_HYPOTHESIS_CONDITIONS')
+        b,_=risk.baseline(characterizations[sid]);model=risk.hypothesis(b,sid,consumer['configuration_sha256'],conditions,models[sid])
+        point=model['analysis']['recalibrated_risk']
+        lo,hi=map(Fraction,risk.envelope(b)['rf_interval'])
+        need(point is None or lo<=Fraction(point)<=hi,'A10_HYPOTHESIS_INTERVAL')
+        need(model['confirmed_rf'] is None and model['a6']=='ND' and not model['operational_authority']
+             and unit['closure']['candidate_transition'] is None and unit['closure']['applied_transition'] is None,
+             'A10_HYPOTHESIS_PROMOTION')
+        rows.append({'service_scenario_id':sid,'model':model,'rf_counterfactual':point,
+                     'confirmed_rf':None,'a6':'ND','closure':unit['closure'],'role_pins':unit['role_pins']})
+    result={'schema':SCHEMA+'-hypothesis-review-1','scope':'MATHEMATICAL_HYPOTHESIS_ONLY',
+            **{k:consumer[k] for k in MODEL_CONTEXT},'consumer_sha256':consumer['sha256'],
+            'hypotheses_sha256':expected,'services':rows,'a6':'ND','confirmed_rf':None,
+            'technical_truth_accredited':False,'physical_freshness_accredited':False,
+            'operational_dispatch':False,'published_generation':None,'p8':'NO-GO'}
+    result['sha256']=digest(result);return result
+
+
+def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,include_decision=False,model_input=None):
     need(os.geteuid()!=0,'A10_ROOT_FORBIDDEN')
     root=private_dir(root); bundle_path=Path(bundle_path)
     raw=read_private(bundle_path,2*1024*1024)
@@ -259,8 +315,8 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                     expected_semantic_source_sha256=pins['source_sha256']) as s:
                     need(s.recovery_action=='NONE','A10_RECOVERY_REQUIRES_REVIEW')
                     v=consumers.consume(s,expected_head=pins['head_sha256'],expected_snapshot=pins['snapshot_sha256'],expected_source=pins['source_sha256'])
-                    analysis = {}
-                    if include_analysis:
+                    analysis = {}; hypothesis_report=None; characterizations={}
+                    if include_analysis or model_input is not None:
                         from ardrec.analytical_references import decode
                         from ardrec.coordination import native_risk_integration as risk
                         for item in s.analytical_snapshot.references.object_bytes:
@@ -269,6 +325,7 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                                 continue
                             sid = obj['service_scenario_id']
                             need(sid not in analysis, 'A10_ANALYSIS_DUPLICATE')
+                            characterizations[sid]=obj['payload']
                             ordinal, frozen = risk.baseline(obj['payload'])
                             analysis[sid] = {'frozen': frozen,
                                 'conditional_envelope': risk.envelope(ordinal),
@@ -276,6 +333,8 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                                 'technical_truth_accredited': False}
                         need(set(analysis)=={u['service_scenario_id'] for u in v['services']},
                              'A10_ANALYSIS_SCOPE')
+                        if model_input is not None:
+                            hypothesis_report=evaluate_hypotheses(v,characterizations,model_input)
             p=provenance.build(store_path,**kw)
             m=receipts.build(store_path,provenance_kwargs=kw,support_root=clone/DIRS[2],parameter_root=clone/DIRS[3])
             need(v['sha256']==pins['consumer_sha256'] and p['sha256']==pins['provenance_sha256'] and m['sha256']==pins['receipt_material_sha256'],'A10_REPORT_PINS')
@@ -309,6 +368,9 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
             if include_decision:
                 report['schema']+='-decision'
                 report['decision_review']=decision_review(v,pins['consumer_sha256'])
+            if model_input is not None:
+                report['schema']+='-hypothesis'
+                report['hypothesis_review']=hypothesis_report
             report['sha256']=digest(report);return report
     finally: os.umask(old_umask)
 
@@ -326,6 +388,8 @@ def render(report):
         lines.append('PREPARACION='+json.dumps(report['preparation'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
     if 'decision_review' in report:
         lines.append('DECISION='+json.dumps(report['decision_review'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
+    if 'hypothesis_review' in report:
+        lines.append('HIPOTESIS='+json.dumps(report['hypothesis_review'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
     for a in report['attempts']: lines.append('INTENTO='+json.dumps(a,ensure_ascii=True,sort_keys=True,separators=(',',':')))
     lines.extend([f"SOPORTES={report['content_bound_supports']} PARAMETROS={report['content_bound_parameter_pairs']}",'A6=ND RF_CONFIRMADO=ND P8=NO-GO DESPACHO=NO','FRESCURA_FISICA=NO ACREDITADA',f"REPORT_SHA256={report['sha256']}"])
     return '\n'.join(lines)+'\n'
@@ -335,20 +399,21 @@ def run_tui(report):
     print('ARDREC / A10 / TUI NATIVA DEV RETENIDA')
     print(f"GENERACION={report['generation']} HEAD={report['head_sha256']} P8=NO-GO")
     while True:
-        print('Servicios: '+', '.join(f"{i+1}={u['service_scenario_id']}" for i,u in enumerate(report['services']))+' | a=intentos | r=resumen'+(' | p=preparacion' if 'preparation' in report else '')+(' | d=decision' if 'decision_review' in report else '')+' | q=salir',flush=True)
+        print('Servicios: '+', '.join(f"{i+1}={u['service_scenario_id']}" for i,u in enumerate(report['services']))+' | a=intentos | r=resumen'+(' | p=preparacion' if 'preparation' in report else '')+(' | d=decision' if 'decision_review' in report else '')+(' | h=hipotesis' if 'hypothesis_review' in report else '')+' | q=salir',flush=True)
         try: key=input('A10> ').strip()
         except EOFError: return
         if key=='q': return
         if key=='r': print(render(report),end='');continue
         if key=='p' and 'preparation' in report: rows=report['preparation']['rows']
         elif key=='d' and 'decision_review' in report: rows=report['decision_review']['rows']
+        elif key=='h' and 'hypothesis_review' in report: rows=report['hypothesis_review']['services']
         elif key=='a': rows=report['attempts']
         elif key.isascii() and key.isdigit() and len(key)<=4 and 1<=int(key)<=len(report['services']): rows=[report['services'][int(key)-1]]
         else: print('CONSULTA_NO_RECONOCIDA');continue
         for row in rows: print(json.dumps(row,ensure_ascii=True,sort_keys=True,separators=(',',':')))
 
 
-def export_query(root,bundle_path,expected,destination,*,prepared=None,include_decision=False):
+def export_query(root,bundle_path,expected,destination,*,prepared=None,include_decision=False,model_input=None):
     """Persist the verified analysis in a separate private file, never overwrite.
 
     An interrupted/failed export preserves pending material; never retry in place.
@@ -362,7 +427,7 @@ def export_query(root,bundle_path,expected,destination,*,prepared=None,include_d
          and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json',destination.name) is not None,
          'A10_EXPORT_PATH')
     need(not destination.exists() and not destination.is_symlink(),'A10_EXPORT_EXISTS')
-    report=query(root,bundle_path,expected,include_analysis=True,prepared=prepared,include_decision=include_decision)
+    report=query(root,bundle_path,expected,include_analysis=True,prepared=prepared,include_decision=include_decision,model_input=model_input)
     raw=canonical(report)
     need(0<len(raw)<=MAX_FILE,'A10_EXPORT_SIZE')
     # Stage complete bytes on the same filesystem, before exposing the final name.
@@ -402,21 +467,24 @@ def main(argv=None):
     mode.add_argument('--preparacion',action='store_true',help='preparacion documental, sin reserva ni despacho')
     ap.add_argument('--analisis',action='store_true',help='envolvente matematica condicional, nunca Rf confirmado')
     ap.add_argument('--decision',action='store_true',help='abstencion A3-A5 retenida, sin reserva ni despacho')
+    ap.add_argument('--hipotesis',type=Path);ap.add_argument('--hipotesis-sha256')
     a=ap.parse_args(argv)
     try:
         args=(a.plan,a.plan_pin,a.stored,a.stored_pin)
         need(all(x is not None for x in args) or all(x is None for x in args),'A10_PLAN_ARGUMENTS')
         prepared=read_plan_context(*args) if args[0] is not None else None
+        need((a.hipotesis is None)==(a.hipotesis_sha256 is None),'A10_HYPOTHESIS_ARGUMENTS')
+        model_input=read_hypotheses(a.hipotesis,a.hipotesis_sha256) if a.hipotesis is not None else None
         if a.preparacion:
-            need(prepared is not None and all(x is None for x in (a.root,a.bundle,a.sha256)) and not a.analisis and not a.decision,'A10_PREPARATION_ARGUMENTS')
+            need(prepared is not None and all(x is None for x in (a.root,a.bundle,a.sha256)) and not a.analisis and not a.decision and model_input is None,'A10_PREPARATION_ARGUMENTS')
             print(canonical(preparation(prepared)).decode('utf-8'));return 0
         need(all(x is not None for x in (a.root,a.bundle,a.sha256)),'A10_QUERY_ARGUMENTS')
         if a.exportar is not None:
-            r=export_query(a.root,a.bundle,a.sha256,a.exportar,prepared=prepared,include_decision=a.decision)
+            r=export_query(a.root,a.bundle,a.sha256,a.exportar,prepared=prepared,include_decision=a.decision,model_input=model_input)
             print('A10_EXPORT_SHA256='+hashlib.sha256(canonical(r)).hexdigest())
             print('A10_EXPORT_REPORT_SHA256='+r['sha256'])
             return 0
-        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis,prepared=prepared,include_decision=a.decision)
+        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis,prepared=prepared,include_decision=a.decision,model_input=model_input)
         if a.json: sys.stdout.buffer.write(canonical(r)+b'\n')
         elif a.tui: run_tui(r)
         else: sys.stdout.write(render(r))

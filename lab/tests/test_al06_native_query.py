@@ -354,3 +354,70 @@ class NativeQueryTests(unittest.TestCase):
         stream=StringIO()
         with patch('builtins.input',side_effect=['d','q']),redirect_stdout(stream):q.run_tui(view)
         self.assertIn('d=decision',stream.getvalue());self.assertIn('a3_guard',stream.getvalue())
+
+    def hypothesis_input(self,path,pin,classification='POSITIVO_VALIDO'):
+        view=q.query(self.root,path,pin);unit=next(u for u in view['services'] if u['evidence_conditions'])
+        sid=unit['service_scenario_id']; config=view['configuration_sha256']
+        revisions=[{'unit_id':sid,'configuration_sha256':config,'condition_id':c['condition_id'],
+                    'revision_id':'MODEL-'+str(i),'previous_revision_id':None,'classification':classification,
+                    'dimensions':[3,3,4,4] if classification=='POSITIVO_VALIDO' else None,
+                    'substitution':{'probability':None,'impact':None}}
+                   for i,c in enumerate(unit['evidence_conditions'],1)]
+        doc={'schema':q.MODEL_SCHEMA,'scope':'MATHEMATICAL_HYPOTHESIS_ONLY',
+             **{k:view[k] for k in q.MODEL_CONTEXT},'consumer_sha256':view['consumer_sha256'],
+             'models':{sid:{'revisions':revisions,'selections':[]}}}
+        return doc,sid
+
+    def test_hypothesis_native_positive_point(self):
+        from fractions import Fraction
+        path,pin=self.document(self.bundle);doc,sid=self.hypothesis_input(path,pin);before=q.scan(self.root)
+        view=q.query(self.root,path,pin,include_analysis=True,include_decision=True,model_input=(doc,q.digest(doc)))
+        h=view['hypothesis_review'];u=h['services'][0]
+        self.assertEqual(u['service_scenario_id'],sid);self.assertIsNotNone(u['rf_counterfactual'])
+        self.assertTrue(u['model']['mathematical_point_available']);self.assertEqual(u['model']['analysis']['accumulated_evidence'],'3/4')
+        self.assertTrue(0<=Fraction(u['rf_counterfactual'])<=1)
+        self.assertIsNone(u['confirmed_rf']);self.assertEqual(h['a6'],'ND');self.assertIsNone(h['published_generation'])
+        self.assertFalse(view['operational_dispatch']);self.assertEqual(h['generation'],view['generation'])
+        self.assertEqual(h['head_sha256'],view['head_sha256']);self.assertEqual(before,q.scan(self.root))
+        self.assertIn('HIPOTESIS=',q.render(view))
+
+    def test_hypothesis_unknown_not_zero(self):
+        path,pin=self.document(self.bundle);doc,sid=self.hypothesis_input(path,pin,'INCONCLUSO')
+        u=q.query(self.root,path,pin,model_input=(doc,q.digest(doc)))['hypothesis_review']['services'][0]
+        self.assertIsNone(u['rf_counterfactual']);self.assertIsNone(u['confirmed_rf'])
+        self.assertFalse(u['model']['mathematical_point_available'])
+
+    def test_hypothesis_foreign_generation_denied(self):
+        path,pin=self.document(self.bundle);doc,_=self.hypothesis_input(path,pin);doc['generation']+=1
+        with self.assertRaisesRegex(ValueError,'A10_HYPOTHESIS_CONTEXT'):
+            q.query(self.root,path,pin,model_input=(doc,q.digest(doc)))
+
+    def test_hypothesis_incomplete_conditions_denied(self):
+        path,pin=self.document(self.bundle);doc,sid=self.hypothesis_input(path,pin)
+        doc['models'][sid]['revisions'].pop()
+        with self.assertRaisesRegex(ValueError,'AL06_A7_MODEL_CONDITION_SCOPE'):
+            q.query(self.root,path,pin,model_input=(doc,q.digest(doc)))
+
+    def test_hypothesis_cli_export_same_report(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        path,pin=self.document(self.bundle);doc,_=self.hypothesis_input(path,pin)
+        with TemporaryDirectory(prefix='ardrec-hypothesis-export-') as tmp:
+            parent=Path(tmp).resolve();model=parent/'model.json';model.write_bytes(canonical(doc));model.chmod(0o600)
+            expected=q.digest(doc);out=parent/'report.json';stream=StringIO()
+            with redirect_stdout(stream):
+                rc=q.main(['--root',str(self.root),'--bundle',str(path),'--sha256',pin,'--exportar',str(out),
+                           '--hipotesis',str(model),'--hipotesis-sha256',expected,'--decision'])
+            self.assertEqual(rc,0);r=q.query(self.root,path,pin,include_analysis=True,include_decision=True,model_input=(doc,expected))
+            self.assertEqual(out.read_bytes(),canonical(r));self.assertIn('A10_EXPORT_REPORT_SHA256='+r['sha256'],stream.getvalue())
+
+    def test_hypothesis_pin_and_tui(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        path,pin=self.document(self.bundle);doc,_=self.hypothesis_input(path,pin)
+        with self.assertRaisesRegex(ValueError,'A10_HYPOTHESIS_PIN'):
+            q.query(self.root,path,pin,model_input=(doc,'0'*64))
+        view=q.query(self.root,path,pin,model_input=(doc,q.digest(doc)));stream=StringIO()
+        with patch('builtins.input',side_effect=['h','q']),redirect_stdout(stream):q.run_tui(view)
+        self.assertIn('h=hipotesis',stream.getvalue());self.assertIn('rf_counterfactual',stream.getvalue())
