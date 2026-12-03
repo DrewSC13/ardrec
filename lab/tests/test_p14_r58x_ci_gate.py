@@ -47,7 +47,10 @@ class R58XCIGates(unittest.TestCase):
         self.assertIn('Rust - compilación / build',t)
     def test_11_ci_timeout_capacity(self):
         t=CI.read_text()
-        self.assertIn('timeout-minutes: 30',t.split('  python:',1)[1].split('  rust:',1)[0])
+        python_job = t.split('  python:',1)[1].split('  rust:',1)[0]
+        self.assertEqual([line.strip() for line in python_job.splitlines()
+                          if line.startswith('    timeout-minutes:')],
+                         ['timeout-minutes: 90'])
     def test_12_no_privileged_ci(self):
         t=CI.read_text().split(TEST_STEP,1)[1].split('Verificar diseño del laboratorio',1)[0].lower()
         for term in ('sudo ','docker run','ssh ','smbclient ','nmap ','libvirt','--privileged','curl ','wget '):
