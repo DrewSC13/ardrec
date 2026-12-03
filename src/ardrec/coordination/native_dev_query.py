@@ -92,6 +92,31 @@ def rebuild(d):
 def pin(value):
     need(type(value) is str and re.fullmatch('[0-9a-f]{64}',value) is not None,'A10_PIN'); return value
 
+def resolve_preparation_copies(plan, plan_pin, copies, stored_pin):
+    """Reconcile already manifest-verified historical JSON copies, not authority.
+
+    Only the canonical representation may be supplied to the strict A10 reader.
+    The caller retains original raw-byte hashes and never overwrites sources.
+    """
+    from ardrec.experiments import r382_profile_replay as native
+    from ardrec.coordination import native_dev_binding as binding, r387_identity
+    native.sealed(plan, plan_pin)
+    need(plan['r387_sha256'] == pin(stored_pin), 'A10_STORED_PLAN_PIN')
+    need(type(copies) in (list, tuple) and 0 < len(copies) <= 64, 'A10_STORED_COPY_COUNT')
+    normalized = set()
+    for raw in copies:
+        need(type(raw) is bytes and 0 < len(raw) <= 2*1024*1024, 'A10_STORED_COPY_SIZE')
+        doc = parse(raw)
+        need(type(doc) is dict and doc.get('schema') == r387_identity.SCHEMA, 'A10_STORED_COPY_SCHEMA')
+        native.sealed(doc, stored_pin)
+        normalized.add(canonical(doc))
+    need(len(normalized) == 1, 'A10_STORED_SEMANTIC_AMBIGUITY')
+    stored = parse(next(iter(normalized)))
+    context = (plan, plan_pin, stored, stored_pin)
+    binding.prepare(*context)
+    return context
+
+
 def read_plan_context(plan_path, plan_pin, stored_path, stored_pin):
     """Read two independently pinned, private canonical preparation documents."""
     from ardrec.coordination import native_dev_binding as binding

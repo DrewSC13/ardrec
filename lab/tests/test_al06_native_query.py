@@ -195,3 +195,33 @@ class NativeQueryTests(unittest.TestCase):
         stream=StringIO()
         with redirect_stderr(stream):rc=q.main(['--preparacion','--plan',str(self.root/'missing.json')])
         self.assertEqual(rc,2);self.assertIn('A10_PLAN_ARGUMENTS',stream.getvalue())
+
+    def test_resolve_stored_format_variants(self):
+        p,pp,s,sp=self.preparation_context()
+        raws=[canonical(s),json.dumps(s,indent=2).encode()+b'\n',canonical(s)+b'\n']
+        self.assertEqual(q.resolve_preparation_copies(p,pp,raws,sp),(p,pp,s,sp))
+
+    def test_resolve_stored_duplicates(self):
+        p,pp,s,sp=self.preparation_context()
+        self.assertEqual(q.resolve_preparation_copies(p,pp,[canonical(s)]*2,sp),(p,pp,s,sp))
+
+    def test_resolve_stored_wrong_pin(self):
+        p,pp,s,sp=self.preparation_context()
+        with self.assertRaisesRegex(ValueError,'A10_STORED_PLAN_PIN'):
+            q.resolve_preparation_copies(p,pp,[canonical(s)],'0'*64)
+
+    def test_resolve_stored_tampered_copy(self):
+        p,pp,s,sp=self.preparation_context();bad=deepcopy(s);bad['p8']='GO'
+        with self.assertRaisesRegex(ValueError,'SEAL_MISMATCH'):
+            q.resolve_preparation_copies(p,pp,[canonical(s),canonical(bad)],sp)
+
+    def test_resolve_stored_duplicate_key(self):
+        p,pp,s,sp=self.preparation_context()
+        raw=canonical(s);bad=b'{"sha256":"'+sp.encode()+b'",'+raw[1:]
+        with self.assertRaisesRegex(ValueError,'JSON_DUPLICATE_KEY'):
+            q.resolve_preparation_copies(p,pp,[bad],sp)
+
+    def test_resolve_stored_empty(self):
+        p,pp,s,sp=self.preparation_context()
+        with self.assertRaisesRegex(ValueError,'A10_STORED_COPY_COUNT'):
+            q.resolve_preparation_copies(p,pp,[],sp)

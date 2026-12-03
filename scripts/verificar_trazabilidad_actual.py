@@ -629,13 +629,17 @@ def verify_al06_reviewed_sources(root):
             'Fuente AL-06-0038 modificada: docs/AL-06-0038-rust-native-query-vertical.md')
     require(hashlib.sha256(relative(root, 'lab/tests/test_al06_material_vertical.py').read_bytes()).hexdigest() == '0f5b446e2dc71ce2b6721ba1e6ecc96338c5a007162b95439c491d677ae29032',
             'Fuente AL-06-0038 modificada: lab/tests/test_al06_material_vertical.py')
+    # AL-06-0039: retained identity reconciliation successors.
+    al06_0039 = {'src/ardrec/coordination/native_dev_query.py': '0c8daeebfae98000ad2a3c7cd34e04b6eaba2ff4a0ea13d05a99a3f3f239e3eb', 'lab/tests/test_al06_native_query.py': '389390bd6b6e080ecda67d1b5b81c603e738a217d1b1d0ef83663b9bef6313ff'}
+    require(hashlib.sha256(relative(root, 'docs/AL-06-0039-retained-preparation-recovery.md').read_bytes()).hexdigest() == 'f8f16f85190c9aa0e1682d96fafb4f5fe37a6fbc9b55e2d55ca8d8ddd363dfeb',
+            'Fuente AL-06-0039 modificada: docs/AL-06-0039-retained-preparation-recovery.md')
     # AL-06-0037: exact successors; historical pins below are retained.
     al06_0037 = {'src/ardrec/coordination/native_dev_query.py': '5b66992ab53e89ef4c5af0afc127a45c198b5acf5f1cb3319d79bea84c54abe0', 'lab/tests/test_al06_native_query.py': '620fa8d2d78cc87c167f6e534d7627b4c0995c01b002975b4910c679233aaea4', 'lab/tests/test_al06_dev_binding.py': '428c36030054dc42e197b396b1bcf9d6be582b9244f9ec985ec17a42488ebd1f', 'docs/AL-06-0037-dev-plan-consultation.md': '1d5cadbfef97e5a8cc7e9124a40503f1874cdaba4335faee936e28e9ab51cac7'}
     # AL-06-0032: explicit additional pins, historical revisions unchanged.
     # AL-06-0036: exact reviewed successors; retain AL-06-0032 pins above/below.
     al06_0036 = {'src/ardrec/coordination/native_dev_query.py': 'c602b51245da8f0af08b596c7a9f1f9de4d3605d3138445bdf538f001d3f99bb', 'lab/tests/test_al06_native_query.py': 'ca53461c6937f46f9519bb5cc4e4060a15d15323c1bf9bd9e36233a00b599191'}
     for path, digest in {'src/ardrec/__main__.py': '1e7b7efdc02bfdd5ff9d7a8ff89d31f6f775bac7383a60956f34c0302b977c65', 'src/ardrec/coordination/native_dev_query.py': '1bb2040c94a8cd81e831c7aa8a8d892dc26393df1396e25da9e7bd094a7103b8', 'lab/tests/test_al06_native_query.py': '864693df7b8f8887b4843856867edc0063c8949c9da5ff879686646e1fe5e549', 'docs/AL-06-0032-native-query.md': '3987942146ef2644f49182af9687addced38c28297d684c7cd9955bec2c259e5'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0037.get(path, al06_0036.get(path, digest)),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0039.get(path, al06_0037.get(path, al06_0036.get(path, digest))),
                 'Fuente AL-06-0032/0036 modificada: ' + path)
     require(hashlib.sha256(relative(root, 'docs/AL-06-0036-native-analysis-export.md').read_bytes()).hexdigest() == '971bdc7d095e2b04d15d7493bfdfa92a992a0443d455da37c3051e4e742bcbfa',
             'Fuente AL-06-0036 modificada: ' + 'docs/AL-06-0036-native-analysis-export.md')
