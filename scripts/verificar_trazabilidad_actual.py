@@ -624,6 +624,11 @@ def verify_al06_reviewed_sources(root):
             require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                     'Fuente AL-06-0030 modificada: ' + path)
 
+    # AL-06-0038: Rust-to-A10 vertical regression pins.
+    require(hashlib.sha256(relative(root, 'docs/AL-06-0038-rust-native-query-vertical.md').read_bytes()).hexdigest() == '010d5905994bdec6444657d0c0dcbe3bf1de3982c41d9a4b0a3a57557ac6f7fe',
+            'Fuente AL-06-0038 modificada: docs/AL-06-0038-rust-native-query-vertical.md')
+    require(hashlib.sha256(relative(root, 'lab/tests/test_al06_material_vertical.py').read_bytes()).hexdigest() == '0f5b446e2dc71ce2b6721ba1e6ecc96338c5a007162b95439c491d677ae29032',
+            'Fuente AL-06-0038 modificada: lab/tests/test_al06_material_vertical.py')
     # AL-06-0037: exact successors; historical pins below are retained.
     al06_0037 = {'src/ardrec/coordination/native_dev_query.py': '5b66992ab53e89ef4c5af0afc127a45c198b5acf5f1cb3319d79bea84c54abe0', 'lab/tests/test_al06_native_query.py': '620fa8d2d78cc87c167f6e534d7627b4c0995c01b002975b4910c679233aaea4', 'lab/tests/test_al06_dev_binding.py': '428c36030054dc42e197b396b1bcf9d6be582b9244f9ec985ec17a42488ebd1f', 'docs/AL-06-0037-dev-plan-consultation.md': '1d5cadbfef97e5a8cc7e9124a40503f1874cdaba4335faee936e28e9ab51cac7'}
     # AL-06-0032: explicit additional pins, historical revisions unchanged.

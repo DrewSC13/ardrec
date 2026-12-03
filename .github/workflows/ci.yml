@@ -2288,13 +2288,13 @@ jobs:
           import unittest
           loader = unittest.TestLoader()
           suite = loader.discover("lab/tests", pattern="test_al06_material_vertical.py")
-          if loader.errors or suite.countTestCases() != 5:
+          if loader.errors or suite.countTestCases() != 7:
               raise SystemExit("AL06_VERTICAL_DISCOVERY_FAIL")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           if (not result.wasSuccessful() or result.skipped or result.expectedFailures
-                  or result.unexpectedSuccesses or result.testsRun != 5):
+                  or result.unexpectedSuccesses or result.testsRun != 7):
               raise SystemExit("AL06_VERTICAL_FAIL")
-          print("AL06_VERTICAL=5/5")
+          print("AL06_VERTICAL=7/7")
           PYAL06VERTICAL
       - name: AL-07 supervised Rust child reconciliation / Conciliacion supervisada Rust
         run: |
