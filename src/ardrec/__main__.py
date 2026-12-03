@@ -62,6 +62,7 @@ COMANDOS:
   f4-bundle  Construcción y verificación del bundle externo R189-F4
   live       Observabilidad fisica de solo lectura
   dev        Ciclo nativo DEV y recuperacion (sin despacho)
+  consulta-nativa  A10 de estado DEV retenido y fijado (sin despacho)
   caso       Archivo y reproduccion documental
   familias   Evaluacion offline de familias DEV
   estudio    Consulta y analisis experimental exploratorio
@@ -110,6 +111,9 @@ ALCANCE:
     if argv and argv[0] == 'f4-bundle':
         from ardrec.coordination.r189_f4_bundle import main as bundle_main
         return bundle_main(argv[1:])
+    if argv and argv[0] == 'consulta-nativa':
+        from ardrec.coordination.native_dev_query import main as native_query_main
+        return native_query_main(argv[1:])
     if argv and argv[0] == 'dev':
         from ardrec.coordination.r384_dev_cycle import main as dev_main
         return dev_main(argv[1:])

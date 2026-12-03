@@ -624,6 +624,11 @@ def verify_al06_reviewed_sources(root):
             require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                     'Fuente AL-06-0030 modificada: ' + path)
 
+    # AL-06-0032: explicit additional pins, historical revisions unchanged.
+    for path, digest in {'src/ardrec/__main__.py': '1e7b7efdc02bfdd5ff9d7a8ff89d31f6f775bac7383a60956f34c0302b977c65', 'src/ardrec/coordination/native_dev_query.py': '1bb2040c94a8cd81e831c7aa8a8d892dc26393df1396e25da9e7bd094a7103b8', 'lab/tests/test_al06_native_query.py': '864693df7b8f8887b4843856867edc0063c8949c9da5ff879686646e1fe5e549', 'docs/AL-06-0032-native-query.md': '3987942146ef2644f49182af9687addced38c28297d684c7cd9955bec2c259e5'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                'Fuente AL-06-0032 modificada: ' + path)
+
 
 def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_note=True):
     registry = read(root, REGISTRY) if registry is None else registry
