@@ -111,6 +111,9 @@ def preview(spec, native, plan, compared, pair_verified, session_id):
 
 def build(store_path, *, plan, expected_plan_sha256, receipt_kwargs):
     """Re-read original bytes and evaluate the pinned fixture comparison plan."""
+    if type(plan) is dict and plan.get("schema") == SUFFICIENCY_PLAN:
+        return _build_read_sufficiency(store_path, plan=plan, expected_plan_sha256=expected_plan_sha256,
+                                       receipt_kwargs=receipt_kwargs)
     if type(plan) is dict and plan.get("schema") == READ_PLAN:
         return _build_read_content(store_path, plan=plan, expected_plan_sha256=expected_plan_sha256,
                                    receipt_kwargs=receipt_kwargs)
@@ -306,6 +309,168 @@ def _build_read_content(store_path, *, plan, expected_plan_sha256, receipt_kwarg
                                     for s in ('MATCH', 'MISMATCH', 'ND')},
               'a6': 'ND', 'technical_truth_accredited': False, 'physical_freshness_accredited': False,
               'effective_parameters_accredited': False, 'confirmed_rf': None, 'published_generation': None,
+              'operational_dispatch': False, 'experimental_admitted': 0, 'p8': 'NO-GO'}
+    result['sha256'] = digest(result)
+    return result
+
+# Versioned read-evidence sufficiency: the legacy fixture and native read
+# plans remain replayable. These sidecars describe captured material; they
+# are not independent attestations and cannot establish operational truth.
+SUFFICIENCY_SCHEMA = 'ardrec-al06-read-sufficiency-1'
+SUFFICIENCY_PLAN = SUFFICIENCY_SCHEMA + '-plan'
+SUFFICIENCY_SCOPE = 'READ_DOCUMENTARY_CORROBORATION_ONLY'
+DIGEST_RECORD = SUFFICIENCY_SCHEMA + '-digest'
+TRANSFER_RECORD = SUFFICIENCY_SCHEMA + '-ftp-transfer'
+RECORD_IDENTITY = ('attempt_id', 'request_sha256', 'derived_case_id',
+                   'condition_id', 'family_id', 'read_reference')
+SUFFICIENCY_FIELDS = {'attempt_id', 'digest_reference', 'transfer_reference'}
+
+
+def _record(raw, read, kind):
+    """Strict bounded parser of a retained sidecar, never an execution permit."""
+    if len(raw) > MAX_ROLE_BYTES:
+        return None
+    try:
+        obj = json.loads(raw.decode('ascii'), object_pairs_hook=unique)
+    except (UnicodeError, json.JSONDecodeError, RecursionError, ValueError):
+        return None
+    if type(obj) is not dict or obj.get('schema') != kind:
+        return None
+    fields = ({'observed_content_sha256', 'observed_byte_count'} if kind == DIGEST_RECORD
+              else {'final_reply_code', 'transferred_byte_count'})
+    need(set(obj) == {'schema', 'scope', *RECORD_IDENTITY} | fields
+         and raw == canonical(obj), 'SUFFICIENCY_RECORD_SCHEMA')
+    need(obj['scope'] == SUFFICIENCY_SCOPE and all(obj[k] == read[k] for k in RECORD_IDENTITY),
+         'SUFFICIENCY_RECORD_IDENTITY')
+    size = obj['observed_byte_count' if kind == DIGEST_RECORD else 'transferred_byte_count']
+    need(type(size) is int and 0 <= size <= material.MAX_SUPPORT_BYTES, 'SUFFICIENCY_RECORD_SIZE')
+    if kind == DIGEST_RECORD:
+        fingerprint(obj['observed_content_sha256'])
+    else:
+        need(type(obj['final_reply_code']) is int and 100 <= obj['final_reply_code'] <= 599,
+             'SUFFICIENCY_FTP_REPLY')
+    return obj
+
+
+def _corroboration(raw, read, kind):
+    if raw is None:
+        return 'MISSING'
+    obj = _record(raw, read, kind)
+    if obj is None:
+        return 'UNRECOGNIZED'
+    if read['observed_byte_count'] is None:
+        return 'ND'
+    if kind == DIGEST_RECORD:
+        match = (obj['observed_content_sha256'] == read['observed_content_sha256'] and
+                 obj['observed_byte_count'] == read['observed_byte_count'])
+    else:
+        # A success code alone is never evidence of completed transfer.
+        # This is a comparison of two retained records, not protocol attestation.
+        match = (obj['final_reply_code'] in (226, 250) and
+                 obj['transferred_byte_count'] == read['observed_byte_count'])
+    return 'CONSISTENT' if match else 'CONTRADICTORY'
+
+
+def _sufficiency_row(read, spec, digest_state, transfer_state):
+    states = [digest_state] + ([transfer_state] if spec['protocol'] == 'ftp' else [])
+    if read['reference_comparison'] == 'MISMATCH' or 'CONTRADICTORY' in states:
+        content = 'CONTRADICTORY_DOCUMENTARY_CONTENT'
+    elif read['reference_comparison'] == 'MATCH' and all(x == 'CONSISTENT' for x in states):
+        content = 'CORROBORATED_DOCUMENTARY_CONTENT'
+    else:
+        content = 'INCOMPLETE_DOCUMENTARY_CONTENT'
+    complete = content == 'CORROBORATED_DOCUMENTARY_CONTENT' and read['parameter_pair_bytes_verified']
+    # Every technical role remains ND. No independently established target,
+    # preconditions, effective application, reference custody or freshness.
+    roles = {'RESOURCE_READ': read['reference_comparison'], 'KNOWN_CONTENT_DIGEST': digest_state,
+             'CONTROL_DATA_CORRELATION': transfer_state}
+    required = [{'role': role, 'documentary_comparison': roles.get(role, 'ND'), 'technical_truth': 'ND'}
+                for role in spec['required_supports']]
+    blockers = ['INDEPENDENT_TARGET_AND_PROVENANCE_UNACCREDITED', 'PRECONDITIONS_UNACCREDITED',
+                'EFFECTIVE_PARAMETER_APPLICATION_UNACCREDITED', 'REFERENCE_CUSTODY_UNACCREDITED',
+                'PHYSICAL_FRESHNESS_UNACCREDITED', 'OPERATIONAL_AUTHORITY_UNACCREDITED']
+    if not read['parameter_pair_bytes_verified']:
+        blockers.append('PARAMETER_MATERIAL_INCOMPLETE')
+    if content != 'CORROBORATED_DOCUMENTARY_CONTENT':
+        blockers.append(content)
+    return {'content_sufficiency': content, 'digest_record_comparison': digest_state,
+            'transfer_record_comparison': transfer_state, 'content_and_parameter_material_complete': complete,
+            'required_roles': required, 'technical_sufficient': False,
+            'admission_disposition': 'NO_ADMITIDO' if complete else 'INCONCLUSO',
+            'blockers': blockers, 'a6': 'ND', 'confirmed_contribution': None, 'confirmed_rf': None,
+            'physical_vigencia': 'ND', 'a8_transition': None, 'a9_numeric_publication': 'DENIED'}
+
+
+def _build_read_sufficiency(store_path, *, plan, expected_plan_sha256, receipt_kwargs):
+    fingerprint(expected_plan_sha256)
+    plan, kw = deepcopy(plan), deepcopy(receipt_kwargs)
+    need(type(plan) is dict and set(plan) == {'schema', 'scope', 'read_plan', 'read_plan_sha256', 'attempts'}
+         and plan['schema'] == SUFFICIENCY_PLAN and plan['scope'] == SUFFICIENCY_SCOPE
+         and digest(plan) == expected_plan_sha256, 'SUFFICIENCY_PLAN_PIN')
+    # Replay the existing extractor; do not accept a caller-supplied comparison result.
+    read_report = _build_read_content(store_path, plan=plan['read_plan'],
+                    expected_plan_sha256=plan['read_plan_sha256'], receipt_kwargs=kw)
+    native = provenance.build(store_path, **kw['provenance_kwargs'])
+    receipt = receipts.build(store_path, **kw)
+    need(native['sha256'] == receipt['provenance_sha256'] == read_report['provenance_sha256']
+         and receipt['sha256'] == read_report['receipt_material_sha256'], 'SUFFICIENCY_SOURCE_PIN')
+    eligible = {r['attempt_id']: r for r in read_report['attempts']}
+    original = {r['attempt_id']: r for r in native['attempts'] if r['documentary_link_verified']}
+    need(type(plan['attempts']) is list and len(plan['attempts']) <= family.MAX_ATTEMPTS,
+         'SUFFICIENCY_PLAN_LIMIT')
+    rows = {}
+    for row in plan['attempts']:
+        need(type(row) is dict and set(row) == SUFFICIENCY_FIELDS, 'SUFFICIENCY_PLAN_ROW')
+        aid = row['attempt_id']
+        need(type(aid) is str and aid in eligible and aid not in rows, 'SUFFICIENCY_ATTEMPT')
+        read = eligible[aid]
+        refs = [read['read_reference']]
+        for field in ('digest_reference', 'transfer_reference'):
+            ref = row[field]
+            if field == 'transfer_reference' and read['protocol'] != 'ftp':
+                need(ref is None, 'SUFFICIENCY_FOREIGN_TRANSFER')
+            if ref is not None:
+                need(type(ref) is str and ref in original[aid]['declared_support_references'],
+                     'SUFFICIENCY_UNDECLARED_REFERENCE')
+                need(ref not in refs, 'SUFFICIENCY_ROLE_ALIAS')
+                refs.append(ref)
+        rows[aid] = row
+    need(set(rows) == set(eligible), 'SUFFICIENCY_PLAN_COVERAGE')
+    entries = {(r['attempt_id'], r['support_reference']): r for r in receipt['support_manifest']['entries']}
+    need(len(entries) == len(receipt['support_manifest']['entries']), 'SUFFICIENCY_DUPLICATE_ENTRY')
+    specs = family.family_catalog(); results = []
+    with material.open_private_root(kw['support_root']) as fd:
+        def read_bytes(aid, ref):
+            entry = entries.get((aid, ref))
+            if entry is None:
+                return None
+            raw = material.read_support(fd, entry['support_sha256'], entry['byte_count'], return_bytes=True)
+            need(receipts.reference(raw) == ref, 'SUFFICIENCY_CONTENT_REFERENCE')
+            return raw
+        for aid in sorted(rows):
+            row, read = rows[aid], eligible[aid]
+            spec = specs[(read['family_id'], None)]
+            ds = _corroboration(read_bytes(aid, row['digest_reference']), read, DIGEST_RECORD)
+            ts = (_corroboration(read_bytes(aid, row['transfer_reference']), read, TRANSFER_RECORD)
+                  if read['protocol'] == 'ftp' else 'NOT_APPLICABLE')
+            used = {read['read_reference'], row['digest_reference'], row['transfer_reference']}
+            results.append({**row, **{k: read[k] for k in (*RECORD_IDENTITY, 'protocol', 'report_sha256',
+                 'reconciled_result_sha256', 'incorporation_event', 'incorporation_generation',
+                 'reference_comparison', 'observed_content_sha256', 'observed_byte_count',
+                 'parameter_comparison', 'parameter_pair_bytes_verified')},
+                 'unassigned_support_references': sorted(set(original[aid]['declared_support_references']) - used),
+                 'independent_digest_record_accredited': False, 'physical_transfer_accredited': False,
+                 **_sufficiency_row(read, spec, ds, ts)})
+    need(receipts.verify(receipt, receipt['sha256'], store_path, **kw), 'SUFFICIENCY_RECEIPT_REPLAY')
+    need(canonical(read_report) == canonical(_build_read_content(store_path, plan=plan['read_plan'],
+                    expected_plan_sha256=plan['read_plan_sha256'], receipt_kwargs=kw)), 'SUFFICIENCY_READ_REPLAY')
+    result = {'schema': SUFFICIENCY_SCHEMA, 'scope': SUFFICIENCY_SCOPE, 'plan_sha256': expected_plan_sha256,
+              'native_read_report_sha256': read_report['sha256'], 'provenance_sha256': native['sha256'],
+              'receipt_material_sha256': receipt['sha256'], 'attempts': results,
+              'supported_families': sorted(READ_FAMILIES),
+              'other_linked_attempts_not_reviewed': read_report['other_linked_attempts_not_reviewed'],
+              'a6': 'ND', 'technical_truth_accredited': False, 'technical_conditions_accredited': 0,
+              'physical_freshness_accredited': False, 'confirmed_rf': None, 'published_generation': None,
               'operational_dispatch': False, 'experimental_admitted': 0, 'p8': 'NO-GO'}
     result['sha256'] = digest(result)
     return result
