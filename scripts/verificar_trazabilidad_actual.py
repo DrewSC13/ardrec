@@ -624,19 +624,23 @@ def verify_al06_reviewed_sources(root):
             require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                     'Fuente AL-06-0030 modificada: ' + path)
 
+    # AL-06-0037: exact successors; historical pins below are retained.
+    al06_0037 = {'src/ardrec/coordination/native_dev_query.py': '5b66992ab53e89ef4c5af0afc127a45c198b5acf5f1cb3319d79bea84c54abe0', 'lab/tests/test_al06_native_query.py': '620fa8d2d78cc87c167f6e534d7627b4c0995c01b002975b4910c679233aaea4', 'lab/tests/test_al06_dev_binding.py': '428c36030054dc42e197b396b1bcf9d6be582b9244f9ec985ec17a42488ebd1f', 'docs/AL-06-0037-dev-plan-consultation.md': '1d5cadbfef97e5a8cc7e9124a40503f1874cdaba4335faee936e28e9ab51cac7'}
     # AL-06-0032: explicit additional pins, historical revisions unchanged.
     # AL-06-0036: exact reviewed successors; retain AL-06-0032 pins above/below.
     al06_0036 = {'src/ardrec/coordination/native_dev_query.py': 'c602b51245da8f0af08b596c7a9f1f9de4d3605d3138445bdf538f001d3f99bb', 'lab/tests/test_al06_native_query.py': 'ca53461c6937f46f9519bb5cc4e4060a15d15323c1bf9bd9e36233a00b599191'}
     for path, digest in {'src/ardrec/__main__.py': '1e7b7efdc02bfdd5ff9d7a8ff89d31f6f775bac7383a60956f34c0302b977c65', 'src/ardrec/coordination/native_dev_query.py': '1bb2040c94a8cd81e831c7aa8a8d892dc26393df1396e25da9e7bd094a7103b8', 'lab/tests/test_al06_native_query.py': '864693df7b8f8887b4843856867edc0063c8949c9da5ff879686646e1fe5e549', 'docs/AL-06-0032-native-query.md': '3987942146ef2644f49182af9687addced38c28297d684c7cd9955bec2c259e5'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0036.get(path, digest),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0037.get(path, al06_0036.get(path, digest)),
                 'Fuente AL-06-0032/0036 modificada: ' + path)
     require(hashlib.sha256(relative(root, 'docs/AL-06-0036-native-analysis-export.md').read_bytes()).hexdigest() == '971bdc7d095e2b04d15d7493bfdfa92a992a0443d455da37c3051e4e742bcbfa',
             'Fuente AL-06-0036 modificada: ' + 'docs/AL-06-0036-native-analysis-export.md')
 
     # AL-06-0034: new prospective binding sources only.
     for path, digest in {'src/ardrec/coordination/native_dev_binding.py': '53c460c6081a95d1e38a6912c979cee3b1016d8d59e69dd3f9dc146ef02096b5', 'lab/tests/test_al06_dev_binding.py': 'ff1d3473057de2e911adb11d162031477077fd8258867630d9a600f52779c301', 'docs/AL-06-0034-native-dev-binding.md': '8c50d6eb4ee943f98667ed49588de7980ff0151ecaaab8584be445aad7983342'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0037.get(path, digest),
                 'Fuente AL-06-0034 modificada: ' + path)
+    require(hashlib.sha256(relative(root, 'docs/AL-06-0037-dev-plan-consultation.md').read_bytes()).hexdigest() == al06_0037['docs/AL-06-0037-dev-plan-consultation.md'],
+            'Fuente AL-06-0037 modificada: docs/AL-06-0037-dev-plan-consultation.md')
 
     # AL-06-0035: new headless backend revision, historical pins unchanged.
     for path, digest in {'src/ardrec/coordination/r391_dev_capture.py': '200f641fb495389c6ff5101f3e54557aaef2605acd667022defc7a9571f258d3', 'src/ardrec/coordination/r393_smb_successor.py': 'd44a0ede68f793d516f5f87a8ea596360f7728df899f3cbb49e43f086e796fd6', 'lab/tests/test_al06_headless_dev.py': '2bd0cfddea1a7ba587c05e2503e5369aa1dfc74e75dd42d555878a1826f37334', 'docs/AL-06-0035-headless-dev.md': '486ed37ab3551c5d9743f6fa265a247ad8f5d9bdcbfd3015fa814991f96e3947'}.items():

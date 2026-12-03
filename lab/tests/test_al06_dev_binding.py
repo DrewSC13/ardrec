@@ -129,3 +129,34 @@ class DevBindingTests(unittest.TestCase):
             result=b.review_incorporated(path,reservation=reserve,reservation_pin=reserve['sha256'],binding=self.binding,binding_pin=self.bp,plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,receipt=receipt,receipt_pin=receipt['sha256'],supports=objects,provenance_kwargs=kw,support_root=support,parameter_root=param)
             self.assertEqual(len(result['original_support_references']),5);self.assertEqual(result['incorporation_generation'],2)
             self.assertEqual(result['a6'],'ND');self.assertIsNone(result['confirmed_rf']);self.assertFalse(result['operational_dispatch'])
+
+            # A10 now consumes this same actual durable MODEL generation, not a
+            # second session assembled from unrelated reports.
+            import shutil
+            from ardrec.coordination import native_dev_query as query, native_analytical_consumers as consumers
+            with AnalyticalArchive(archive_path) as archive:
+                with DurableStore.open(path,record_id=bundle['catalog']['record_id'],
+                        configuration_sha256=bundle['catalog']['configuration_sha256'],
+                        expected_head=head,analytical_archive=archive,**mode) as reopened:
+                    v=consumers.consume(reopened,expected_head=head,expected_snapshot=snap,expected_source=source_pin)
+            p=query.provenance.build(path,**kw)
+            receipt_inventory=query.receipts.build(path,provenance_kwargs=kw,support_root=support,parameter_root=param)
+            qr=root/'query-root';qr.mkdir(mode=0o700)
+            for name,source_path in zip(query.DIRS,(path,archive_path,support,param),strict=True):
+                (qr/name).parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+                shutil.copytree(source_path,qr/name)
+            doc={'schema':query.SCHEMA+'-input','scope':'RETAINED_DEV_SNAPSHOT_ONLY',
+                 'sources':query.source_documents(bundle), 'files':query.scan(qr),
+                 'pins':{'head_sha256':head,'snapshot_sha256':snap,'source_sha256':source_pin,
+                         'consumer_sha256':v['sha256'],'provenance_sha256':p['sha256'],
+                         'receipt_material_sha256':receipt_inventory['sha256']}}
+            raw=canonical(doc);bp=root/'query-input.json';bp.write_bytes(raw);bp.chmod(0o600)
+            before=query.scan(qr)
+            view=query.query(qr,bp,s.sha(raw),include_analysis=True,
+                             prepared=(self.plan,self.pp,self.stored,self.sp))
+            self.assertEqual(view['generation'],2);self.assertEqual(view['head_sha256'],head)
+            linked=[x for x in view['preparation']['rows'] if x['retained_attempt_id_match']]
+            self.assertEqual(len(linked),1);self.assertEqual(linked[0]['request_sha256'],pin)
+            self.assertTrue(linked[0]['documentary_link_reported']);self.assertFalse(linked[0]['technical_truth_accredited'])
+            self.assertFalse(view['operational_dispatch']);self.assertEqual(view['a6'],'ND')
+            self.assertIsNone(view['confirmed_rf']);self.assertEqual(before,query.scan(qr))
