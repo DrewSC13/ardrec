@@ -627,8 +627,11 @@ def verify_al06_reviewed_sources(root):
     # AL-06-0038: Rust-to-A10 vertical regression pins.
     require(hashlib.sha256(relative(root, 'docs/AL-06-0038-rust-native-query-vertical.md').read_bytes()).hexdigest() == '010d5905994bdec6444657d0c0dcbe3bf1de3982c41d9a4b0a3a57557ac6f7fe',
             'Fuente AL-06-0038 modificada: docs/AL-06-0038-rust-native-query-vertical.md')
-    require(hashlib.sha256(relative(root, 'lab/tests/test_al06_material_vertical.py').read_bytes()).hexdigest() == '0f5b446e2dc71ce2b6721ba1e6ecc96338c5a007162b95439c491d677ae29032',
+    # AL-06-0038 prior vertical pin: 0f5b446e2dc71ce2b6721ba1e6ecc96338c5a007162b95439c491d677ae29032
+    require(hashlib.sha256(relative(root, 'lab/tests/test_al06_material_vertical.py').read_bytes()).hexdigest() == '9b366b166e854a0b4f09dddad54f97e7c66a14b6d9196f0ed3bfe161c8929069',
             'Fuente AL-06-0038 modificada: lab/tests/test_al06_material_vertical.py')
+    require(hashlib.sha256(relative(root, 'docs/AL-06-0040-cli-vertical-acceptance.md').read_bytes()).hexdigest() == '8a915b63a0d0e654ee5a6b0fd78317aed58f9efe9c0752cfde85e7026a8e4bef',
+            'Fuente AL-06-0040 modificada: docs/AL-06-0040-cli-vertical-acceptance.md')
     # AL-06-0039: retained identity reconciliation successors.
     al06_0039 = {'src/ardrec/coordination/native_dev_query.py': '0c8daeebfae98000ad2a3c7cd34e04b6eaba2ff4a0ea13d05a99a3f3f239e3eb', 'lab/tests/test_al06_native_query.py': '389390bd6b6e080ecda67d1b5b81c603e738a217d1b1d0ef83663b9bef6313ff'}
     require(hashlib.sha256(relative(root, 'docs/AL-06-0039-retained-preparation-recovery.md').read_bytes()).hexdigest() == 'f8f16f85190c9aa0e1682d96fafb4f5fe37a6fbc9b55e2d55ca8d8ddd363dfeb',

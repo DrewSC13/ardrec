@@ -130,7 +130,7 @@ class ReceiptVerticalTests(unittest.TestCase):
             producer.build(f.path, **args)
         self.assertEqual(before, f.tree())
 
-    def query_same_generation(self, reconciled):
+    def query_same_generation(self, reconciled, *, cli=False):
         # Rust produces the original bytes; Python only verifies/copies them.
         import shutil
         from ardrec.coordination import native_dev_query as q, native_analytical_consumers as consumers
@@ -182,8 +182,37 @@ class ReceiptVerticalTests(unittest.TestCase):
             self.assertEqual(q.scan(qr),inventory)
             self.assertEqual(producer.build(f.path,**args),reviewed)
 
+            if cli:
+                import sys
+                cmd=[sys.executable,'-B','-m','ardrec','consulta-nativa',
+                     '--root',str(qr),'--bundle',str(bp),'--sha256',expected]
+                def invoke(*options, data=None):
+                    r=subprocess.run([*cmd,*options],input=data,capture_output=True,timeout=60,check=False)
+                    self.assertEqual(r.returncode,0,r.stderr.decode(errors='replace'))
+                    self.assertEqual(r.stderr,b'')
+                    return r.stdout
+                self.assertEqual(json.loads(invoke('--json','--analisis')),view)
+                tui=invoke('--tui','--analisis',data=b'1\na\nr\nq\n').decode('utf-8')
+                self.assertIn('GENERACION='+str(view['generation']),tui)
+                self.assertIn(view['head_sha256'],tui)
+                self.assertIn(rows[0][field],tui)
+                self.assertIn('RF_CONFIRMADO=ND',tui)
+                self.assertIn('P8=NO-GO',tui)
+                cli_out=parent/'cli-report.json'
+                message=invoke('--exportar',str(cli_out)).decode('utf-8')
+                self.assertIn('A10_EXPORT_SHA256='+sha256(canonical(view)).hexdigest(),message)
+                self.assertEqual(cli_out.read_bytes(),canonical(view))
+                self.assertEqual(q.scan(qr),inventory)
+                self.assertEqual(producer.build(f.path,**args),reviewed)
+
     def test_rust_direct_same_native_a10(self):
         self.query_same_generation(False)
 
     def test_rust_reconciled_same_native_a10(self):
         self.query_same_generation(True)
+
+    def test_rust_direct_cli_same_generation(self):
+        self.query_same_generation(False,cli=True)
+
+    def test_rust_reconciled_cli_same_generation(self):
+        self.query_same_generation(True,cli=True)
