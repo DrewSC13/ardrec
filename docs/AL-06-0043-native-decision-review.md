@@ -1,0 +1,5 @@
+# AL-06-0043 — Revisión nativa de abstención A3–A5 / Native abstention review
+
+La consulta A10 incorpora opcionalmente `--decision`. Se obtiene el consumidor nativo verificado de la misma generación y se conserva su pin. El núcleo A1 evalúa la conjunción de disponibilidad estructural, elegibilidad técnica ND y ausencia de autoridad operativa. Se exponen bloqueos por caso, intentos pendientes, candidato no publicado y abstención A4. La prioridad queda nula, no cero: no se invoca el selector de proyección sintética sobre datos desconocidos. A5 no crea una reserva ni cambia el diario. La salida por defecto conserva su esquema y contenido; JSON, texto, TUI y exportación utilizan la misma revisión opcional.
+
+El alcance es consulta retenida y diagnóstico negativo, no selección positiva, autorización, verdad técnica o aceptación física. Los registros originales permanecen inalterados. P8 NO-GO. / Read-only native abstention review; no positive selection, reservation, dispatch or physical acceptance.

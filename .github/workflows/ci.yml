@@ -384,13 +384,13 @@ jobs:
           import unittest
           loader = unittest.TestLoader()
           suite = loader.discover("lab/tests", pattern="test_al06_native_query.py")
-          if loader.errors or suite.countTestCases() != 28:
+          if loader.errors or suite.countTestCases() != 34:
               raise SystemExit("AL06_QUERY_DISCOVERY_FAIL")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           if (not result.wasSuccessful() or result.skipped or result.expectedFailures
-                  or result.unexpectedSuccesses or result.testsRun != 28):
+                  or result.unexpectedSuccesses or result.testsRun != 34):
               raise SystemExit("AL06_QUERY_FAIL")
-          print("AL06_NATIVE_QUERY=28/28")
+          print("AL06_NATIVE_QUERY=34/34")
           PYAL06QUERY
 
       - name: AL-06 read evidence sufficiency / Suficiencia documental de lectura

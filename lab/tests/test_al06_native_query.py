@@ -276,3 +276,81 @@ class NativeQueryTests(unittest.TestCase):
             report=q.export_query(self.root,path,pin,out)
             self.assertEqual(list(parent.iterdir()),[out]);self.assertEqual(out.stat().st_nlink,1)
             self.assertEqual(q.read_private(out),canonical(report))
+
+    def test_decision_native_same_generation(self):
+        path,pin=self.document(self.bundle);before=q.scan(self.root)
+        plain=q.query(self.root,path,pin)
+        view=q.query(self.root,path,pin,include_decision=True)
+        decision=view['decision_review']
+        self.assertEqual(view['schema'],plain['schema']+'-decision')
+        self.assertEqual(decision['consumer_sha256'],plain['consumer_sha256'])
+        self.assertEqual(decision['head_sha256'],plain['head_sha256'])
+        self.assertEqual(decision['generation'],plain['generation'])
+        self.assertEqual(decision['eligible_count'],0);self.assertIsNone(decision['selected'])
+        self.assertTrue(decision['rows'])
+        for row in decision['rows']:
+            self.assertEqual(row['a3_guard'],'FALSO');self.assertIsNone(row['priority'])
+            self.assertFalse(row['a4_eligible']);self.assertFalse(row['a5_new_reservation'])
+            self.assertEqual(row['facts']['technical_eligibility'],'ND')
+            self.assertEqual(row['facts']['operational_authority'],'FALSO')
+        self.assertEqual(before,q.scan(self.root));self.assertNotIn('decision_review',plain)
+        self.assertEqual(view['sha256'],q.digest({k:v for k,v in view.items() if k!='sha256'}))
+        self.assertIn('DECISION=',q.render(view))
+
+    def test_decision_pending_attempt_preserved(self):
+        from test_persistence import reserve
+        f=fixtures.AL06SemanticPublicationTests();f.setUp();self.addCleanup(f.doCleanups)
+        store=f.prepared();reserve(store);before=f.tree()
+        result=consumer.consume(store,expected_head=store.head_sha256,
+            expected_snapshot=store.analytical_snapshot_sha256,expected_source=store.analytical_source_sha256)
+        d=q.decision_review(result,result['sha256'])
+        self.assertEqual(d['pending_attempts'],['ATT-1'])
+        self.assertTrue(all('UNRECONCILED_ATTEMPT' in x['structural_blockers'] for x in d['rows']))
+        self.assertFalse(d['a5_new_reservation']);self.assertEqual(before,f.tree())
+
+    def test_decision_unpublished_candidate_preserved(self):
+        from test_persistence import context
+        from ardrec.state import Transition
+        f=fixtures.AL06SemanticPublicationTests();f.setUp();self.addCleanup(f.doCleanups)
+        store=f.create();store.transition('S01',Transition.PREPARAR,context(store,Transition.PREPARAR))
+        before=f.tree()
+        result=consumer.consume(store,expected_head=store.head_sha256,
+            expected_snapshot=store.analytical_snapshot_sha256,expected_source=store.analytical_source_sha256)
+        d=q.decision_review(result,result['sha256'])
+        self.assertTrue(d['unpublished_candidate'])
+        self.assertTrue(all('UNPUBLISHED_CANDIDATE' in x['structural_blockers'] for x in d['rows']))
+        self.assertIsNone(d['selected']);self.assertEqual(before,f.tree())
+
+    def test_decision_tamper_and_promotion_rejected(self):
+        f=fixtures.AL06SemanticPublicationTests();f.setUp();self.addCleanup(f.doCleanups)
+        store=f.create();result=consumer.consume(store,expected_head=store.head_sha256,
+            expected_snapshot=store.analytical_snapshot_sha256,expected_source=store.analytical_source_sha256)
+        with self.assertRaisesRegex(ValueError,'A10_DECISION_CONSUMER_PIN'):
+            q.decision_review(result,'0'*64)
+        bad=deepcopy(result);bad['operational_authority']=True
+        bad['sha256']=q.digest({k:v for k,v in bad.items() if k!='sha256'})
+        with self.assertRaisesRegex(ValueError,'A10_DECISION_SCOPE'):
+            q.decision_review(bad,bad['sha256'])
+
+    def test_decision_export_and_cli(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        path,pin=self.document(self.bundle)
+        with TemporaryDirectory(prefix='ardrec-decision-export-') as tmp:
+            out=Path(tmp).resolve()/'report.json';stream=StringIO()
+            with redirect_stdout(stream):
+                rc=q.main(['--root',str(self.root),'--bundle',str(path),'--sha256',pin,
+                           '--exportar',str(out),'--decision'])
+            self.assertEqual(rc,0)
+            expected=q.query(self.root,path,pin,include_analysis=True,include_decision=True)
+            self.assertEqual(out.read_bytes(),canonical(expected))
+            self.assertIn('A10_EXPORT_REPORT_SHA256='+expected['sha256'],stream.getvalue())
+
+    def test_decision_tui_navigation(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        path,pin=self.document(self.bundle);view=q.query(self.root,path,pin,include_decision=True)
+        stream=StringIO()
+        with patch('builtins.input',side_effect=['d','q']),redirect_stdout(stream):q.run_tui(view)
+        self.assertIn('d=decision',stream.getvalue());self.assertIn('a3_guard',stream.getvalue())
