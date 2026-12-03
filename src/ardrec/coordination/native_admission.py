@@ -12,6 +12,7 @@ from ardrec.coordination import native_risk_integration as native
 from ardrec.evidence import native_evidence_provenance as provenance
 
 SCHEMA = 'ardrec-al06-source-bound-admission-1'
+READ_SCHEMA = 'ardrec-al06-source-bound-admission-2'
 DECISIONS = {
     'DOCUMENTARY_SELECTED': ('NO_ADMITIDO', 'TECHNICAL_TRUTH_AND_FRESHNESS_UNACCREDITED'),
     'CONFLICT': ('INCONCLUSO', 'DOCUMENTARY_CONFLICT'),
@@ -63,7 +64,9 @@ def _receipt(revision, by_attempt):
             'effective_parameters_reference': source['effective_parameters_reference'],
             'documentary_admission': revision['documentary_admission'],
             'documentary_age_status': revision['documentary_age_status'],
-            'technical_admitted': False}
+            'technical_admitted': False,
+            **({'read_sufficiency': deepcopy(revision['read_sufficiency'])}
+               if 'read_sufficiency' in revision else {})}
 
 
 def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256):
@@ -81,7 +84,8 @@ def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256):
     # The native lifecycle seals the exact provenance via its chain. Rebuild
     # the chain and compare its pin rather than accepting a detached receipt.
     from ardrec.coordination import e3_evidence_chain as chain
-    linked = chain.build(store_path, **kwargs['chain_kwargs'])
+    producer = chain.build if kwargs.get('read_sufficiency_kwargs') is None else chain._build_compact
+    linked = producer(store_path, **kwargs['chain_kwargs'])
     need(chain.sealed(linked, chain.SCHEMA) == kwargs['expected_chain_sha256'] and
          linked['provenance_sha256'] == source['sha256'], 'AL06_ADMISSION_SOURCE_PIN')
     for key in ('record_id', 'execution_id', 'configuration_sha256', 'generation', 'head_sha256'):
@@ -128,7 +132,7 @@ def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256):
             'a9_numeric_publication': 'DENIED'})
     need(seen == set(by_attempt), 'AL06_ADMISSION_RECEIPT_INVENTORY')
     need(native.verify(review, review['sha256'], store_path, **args), 'AL06_ADMISSION_REPLAY')
-    report = {'schema': SCHEMA, 'scope': 'SOURCE_BOUND_NON_PROMOTING_ADMISSION',
+    report = {'schema': READ_SCHEMA if review['schema'] == native.READ_SCHEMA else SCHEMA, 'scope': 'SOURCE_BOUND_NON_PROMOTING_ADMISSION',
               **{k: review[k] for k in ('record_id', 'execution_id', 'configuration_sha256',
                   'generation', 'head_sha256', 'snapshot_sha256', 'source_sha256', 'current_state_sha256')},
               'native_review_sha256': review['sha256'], 'provenance_sha256': source['sha256'],

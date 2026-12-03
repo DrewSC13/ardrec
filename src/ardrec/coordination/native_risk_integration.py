@@ -15,6 +15,7 @@ from ardrec.persistence.analytical_archive import AnalyticalArchive
 from ardrec.stopping import ordinary_closure
 
 SCHEMA = 'ardrec-al06-native-risk-review-1'
+READ_SCHEMA = 'ardrec-al06-native-risk-review-2'
 WEIGHTS = ('1/3', '1/3', '1/3')
 
 
@@ -152,7 +153,7 @@ def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
     # Re-read documentary support after releasing the native session; this is
     # reproducibility, not an independent physical freshness certificate.
     need(canonical(lifecycle.build(store_path, **kwargs))==canonical(a6), 'AL06_A7_DOCUMENTARY_CHANGED')
-    report = {'schema':SCHEMA,**{k:consumer[k] for k in ('record_id','execution_id','configuration_sha256',
+    report = {'schema':READ_SCHEMA if a6['schema'] == lifecycle.READ_SCHEMA else SCHEMA,**{k:consumer[k] for k in ('record_id','execution_id','configuration_sha256',
               'generation','head_sha256','snapshot_sha256','source_sha256','current_state_sha256')},
               'consumer_sha256':consumer['sha256'],'lifecycle_sha256':a6['sha256'],
               'hypotheses_sha256':expected_hypotheses_sha256,'services':rows,

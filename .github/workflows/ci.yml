@@ -318,6 +318,36 @@ jobs:
           print("AL06_NATIVE_READ=12/12")
           PYAL06READ
 
+      - name: AL-06 compact native replay / Replay nativo compacto
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06REPLAY'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_read_replay_cost.py")
+          if loader.errors or suite.countTestCases() != 4:
+              raise SystemExit("AL06_READ_REPLAY_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 4):
+              raise SystemExit("AL06_READ_REPLAY_FAIL")
+          print("AL06_READ_REPLAY=4/4")
+          PYAL06REPLAY
+
+      - name: AL-06 A6-A9 read lifecycle / Lectura y ciclo analitico
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06BRIDGE'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_al06_read_lifecycle.py")
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit("AL06_READ_LIFECYCLE_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 8):
+              raise SystemExit("AL06_READ_LIFECYCLE_FAIL")
+          print("AL06_READ_LIFECYCLE=8/8")
+          PYAL06BRIDGE
+
       - name: AL-06 read evidence sufficiency / Suficiencia documental de lectura
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06SUFF'

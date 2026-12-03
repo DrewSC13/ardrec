@@ -631,6 +631,35 @@ def build(
     return report
 
 
+
+def _build_compact(store_path, *, references, expected_reference_sha256, family_kwargs):
+    """Single E3 composition; historical byte schema and final checks unchanged.
+
+    Not a public report-input API. Nothing persists across calls. The base and
+    support producer independently reopen/replay their sources at both ends.
+    """
+    from ardrec.evidence import native_evidence_provenance as provenance
+    family_kwargs = deepcopy(family_kwargs)
+    references = deepcopy(references)
+    require(type(family_kwargs) is dict and set(family_kwargs) == {
+        'plan', 'expected_plan_sha256', 'support_kwargs'}, 'E3_CHAIN_FAMILY_ARGUMENTS')
+    support_kwargs = family_kwargs['support_kwargs']
+    native_kwargs = support_kwargs['provenance_kwargs']
+    base = native.build(store_path, **native_kwargs)
+    source = provenance.build(store_path, **native_kwargs)
+    support = material.build(store_path, **support_kwargs)
+    require(source['sha256'] == base['provenance_sha256'] == support['provenance_sha256'],
+            'E3_CHAIN_REPORT_LINK_MISMATCH')
+    families = family._build_from_sources(family_kwargs['plan'],
+        family_kwargs['expected_plan_sha256'], source, support)
+    contents = content._build_from_family(references, expected_reference_sha256,
+        families, support_kwargs['manifest'])
+    report = reconcile(base, support, families, contents)
+    equal(native.build(store_path, **native_kwargs), base, 'E3_CHAIN_NATIVE_SOURCE_CHANGED')
+    equal(material.build(store_path, **support_kwargs), support, 'E3_CHAIN_SUPPORT_SOURCE_CHANGED')
+    return report
+
+
 def verify(
     report,
     expected_report_sha256,

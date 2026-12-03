@@ -265,6 +265,14 @@ def _build_read_content(store_path, *, plan, expected_plan_sha256, receipt_kwarg
     rows, eligible = _read_plan(plan, expected_plan_sha256, source)
     receipt = receipts.build(store_path, **kw)
     need(source['sha256'] == receipt['provenance_sha256'], 'READ_SOURCE_PIN')
+    result = _read_content_from_sources(expected_plan_sha256, kw, source, rows, eligible, receipt)
+    need(receipts.verify(receipt, receipt['sha256'], store_path, **kw), 'READ_RECEIPT_REPLAY')
+    return result
+
+
+def _read_content_from_sources(expected_plan_sha256, kw, source, rows, eligible, receipt):
+    """Internal evaluation over freshly replayed source and receipt material."""
+    need(source['sha256'] == receipt['provenance_sha256'], 'READ_SOURCE_PIN')
     entries = {(e['attempt_id'], e['support_reference']): e for e in receipt['support_manifest']['entries']}
     need(len(entries) == len(receipt['support_manifest']['entries']), 'READ_DUPLICATE_ENTRY')
     parameters = {p['attempt_id']: p for p in receipt['parameter_report']['attempts']}
@@ -300,7 +308,6 @@ def _build_read_content(store_path, *, plan, expected_plan_sha256, receipt_kwarg
                                                for role in spec['required_supports']],
                             'physical_origin_accredited': False, 'physical_vigencia': 'ND',
                             'reference_custody_accredited': False, 'a6': 'ND', 'confirmed_rf': None})
-    need(receipts.verify(receipt, receipt['sha256'], store_path, **kw), 'READ_RECEIPT_REPLAY')
     result = {'schema': READ_SCHEMA, 'scope': READ_SCOPE, 'plan_sha256': expected_plan_sha256,
               'receipt_material_sha256': receipt['sha256'], 'provenance_sha256': source['sha256'],
               'supported_families': sorted(READ_FAMILIES), 'attempts': results,
@@ -407,11 +414,28 @@ def _build_read_sufficiency(store_path, *, plan, expected_plan_sha256, receipt_k
     need(type(plan) is dict and set(plan) == {'schema', 'scope', 'read_plan', 'read_plan_sha256', 'attempts'}
          and plan['schema'] == SUFFICIENCY_PLAN and plan['scope'] == SUFFICIENCY_SCOPE
          and digest(plan) == expected_plan_sha256, 'SUFFICIENCY_PLAN_PIN')
-    # Replay the existing extractor; do not accept a caller-supplied comparison result.
-    read_report = _build_read_content(store_path, plan=plan['read_plan'],
-                    expected_plan_sha256=plan['read_plan_sha256'], receipt_kwargs=kw)
+    # Two full, independent readings of all material. Each receipt producer
+    # still verifies provenance, support, parameters, root identity and bytes.
+    first = _sufficiency_snapshot(store_path, plan, expected_plan_sha256, kw)
+    last = _sufficiency_snapshot(store_path, plan, expected_plan_sha256, kw)
+    need(canonical(first[1]) == canonical(last[1]), 'SUFFICIENCY_SOURCE_REPLAY')
+    need(canonical(first[2]) == canonical(last[2]), 'SUFFICIENCY_RECEIPT_REPLAY')
+    need(canonical(first[3]) == canonical(last[3]), 'SUFFICIENCY_READ_REPLAY')
+    need(canonical(first[0]) == canonical(last[0]), 'SUFFICIENCY_REPLAY')
+    # End-of-operation receipt replay covers every retained object, including
+    # parameters and unassigned supports, after the last semantic read.
+    need(receipts.verify(last[2], last[2]['sha256'], store_path, **kw),
+         'SUFFICIENCY_RECEIPT_REPLAY')
+    return first[0]
+
+
+def _sufficiency_snapshot(store_path, plan, expected_plan_sha256, kw):
+    """Compute one entire snapshot; never accept a caller-provided report."""
     native = provenance.build(store_path, **kw['provenance_kwargs'])
+    read_rows, read_eligible = _read_plan(plan['read_plan'], plan['read_plan_sha256'], native)
     receipt = receipts.build(store_path, **kw)
+    read_report = _read_content_from_sources(plan['read_plan_sha256'], kw, native,
+                                            read_rows, read_eligible, receipt)
     need(native['sha256'] == receipt['provenance_sha256'] == read_report['provenance_sha256']
          and receipt['sha256'] == read_report['receipt_material_sha256'], 'SUFFICIENCY_SOURCE_PIN')
     eligible = {r['attempt_id']: r for r in read_report['attempts']}
@@ -461,9 +485,6 @@ def _build_read_sufficiency(store_path, *, plan, expected_plan_sha256, receipt_k
                  'unassigned_support_references': sorted(set(original[aid]['declared_support_references']) - used),
                  'independent_digest_record_accredited': False, 'physical_transfer_accredited': False,
                  **_sufficiency_row(read, spec, ds, ts)})
-    need(receipts.verify(receipt, receipt['sha256'], store_path, **kw), 'SUFFICIENCY_RECEIPT_REPLAY')
-    need(canonical(read_report) == canonical(_build_read_content(store_path, plan=plan['read_plan'],
-                    expected_plan_sha256=plan['read_plan_sha256'], receipt_kwargs=kw)), 'SUFFICIENCY_READ_REPLAY')
     result = {'schema': SUFFICIENCY_SCHEMA, 'scope': SUFFICIENCY_SCOPE, 'plan_sha256': expected_plan_sha256,
               'native_read_report_sha256': read_report['sha256'], 'provenance_sha256': native['sha256'],
               'receipt_material_sha256': receipt['sha256'], 'attempts': results,
@@ -473,4 +494,4 @@ def _build_read_sufficiency(store_path, *, plan, expected_plan_sha256, receipt_k
               'physical_freshness_accredited': False, 'confirmed_rf': None, 'published_generation': None,
               'operational_dispatch': False, 'experimental_admitted': 0, 'p8': 'NO-GO'}
     result['sha256'] = digest(result)
-    return result
+    return result, native, receipt, read_report

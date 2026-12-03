@@ -297,15 +297,17 @@ def build(
         **family_kwargs,
     )
 
+    return _build_from_family(references, expected_reference_sha256, report,
+                              family_kwargs["support_kwargs"]["manifest"])
+
+
+def _build_from_family(references, expected_reference_sha256, report, manifest):
+    """Internal pure derivation; report is created by the calling producer."""
     indexed, eligible = validate_references(
         references,
         expected_reference_sha256,
         report,
     )
-
-    manifest = family_kwargs[
-        "support_kwargs"
-    ]["manifest"]
 
     entries = {
         (
