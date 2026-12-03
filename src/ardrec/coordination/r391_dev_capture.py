@@ -227,20 +227,35 @@ def no_nic(inv):
     return bool(devices) and all(type(x['class_info']['class']) is int and x['class_info']['class']>>8!=2 for x in devices)
 
 
+def headless_arguments(folder, disk, row, endpoint):
+    # Pure fixed command construction; never starts QEMU.
+    need(row['protocol'] in PROTOCOLS and folder.name == row['protocol'], 'R391_HEADLESS_PROTOCOL')
+    need(all(isinstance(p, Path) and p.is_absolute() and '..' not in p.parts
+             and re.fullmatch(r'/[A-Za-z0-9_./-]+', str(p)) is not None
+             for p in (folder,disk,endpoint))
+         and disk == folder/'session.qcow2' and endpoint.name == 'qmp.sock'
+         and endpoint.parent.parent == Path('/tmp')
+         and endpoint.parent.name.startswith('ardrec-r391-'), 'R391_HEADLESS_PATH')
+    args=['/usr/bin/qemu-system-x86_64','-no-user-config','-nodefaults','-name','ardrec-r391-'+row['protocol'],
+          '-machine','q35,accel=kvm:tcg','-m','1536','-smp','2','-nic','none','-device','VGA','-display','none',
+          '-serial','file:'+str(folder/'serial.log'),'-parallel','none','-monitor','none','-qmp',f'unix:{endpoint},server=on,wait=off',
+          '-drive',f'file={disk},format=qcow2,if=virtio','-boot','order=c','-no-reboot','-S']
+    return args
+
+
+def headless_environment():
+    # Do not inherit display, graphical bus, dynamic linker or arbitrary PATH.
+    return {'PATH':'/usr/bin:/bin:/usr/sbin:/sbin','HOME':str(Path.home()),'LC_ALL':'C','LANG':'C'}
+
+
 def boot(folder, disk, row, plan):
     # O_EXCL before any VM process is started. No retry on a prior reservation.
     save(folder/'reservation.json',seal({'schema':SCHEMA+'-reservation',**session.binding(row,plan),
         'overlay_sha256':identity.file_sha(disk),'state':'START_INTENT','p8':'NO-GO','native_a5':False}))
     proc=None; events=[]; mon=Path(tempfile.mkdtemp(prefix='ardrec-r391-',dir='/tmp'));endpoint=mon/'qmp.sock'
-    args=['/usr/bin/qemu-system-x86_64','-no-user-config','-nodefaults','-name','ardrec-r391-'+row['protocol'],
-          '-machine','q35,accel=kvm:tcg','-m','1536','-smp','2','-nic','none','-device','VGA','-display','gtk,gl=off',
-          '-serial','file:'+str(folder/'serial.log'),'-parallel','none','-monitor','none','-qmp',f'unix:{endpoint},server=on,wait=off',
-          '-drive',f'file={disk},format=qcow2,if=virtio','-boot','order=c','-no-reboot','-S']
+    args=headless_arguments(folder,disk,row,endpoint)
     save(folder/'launch-plan.json',{'argv':args,'scope':'FIXED_OWN_VM_NO_NIC','p8':'NO-GO'})
-    # The original successful producers require GTK. Inherit only display/session
-    # variables; never inherit a custom QEMU PATH or LD_PRELOAD.
-    env={k:os.environ[k] for k in ('DISPLAY','WAYLAND_DISPLAY','XAUTHORITY','XDG_RUNTIME_DIR','HOME','DBUS_SESSION_BUS_ADDRESS') if k in os.environ}
-    env.update(PATH='/usr/bin:/bin:/usr/sbin:/sbin',LC_ALL='C',LANG='C')
+    env=headless_environment()
     try:
         with (folder/'qemu.log').open('xb') as log:
             proc=subprocess.Popen(args,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=log,close_fds=True)
@@ -448,7 +463,8 @@ def verify_manifest(workspace,pin):
     need(make_manifest(workspace)==raw,'R391_MANIFEST_REPLAY')
 
 
-def execute(root, plan, stored, stored_pin, model, probe, probe_pin, *, expected=None, manifest_pin=None):
+def execute(root, plan, stored, stored_pin, model, probe, probe_pin, *, expected=None, manifest_pin=None, authorization=None):
+    need((expected is None and authorization == AUTH) or (expected is not None and authorization is None), 'R391_AUTHORIZATION_SCOPE')
     need(os.geteuid()!=0,'ROOT_FORBIDDEN');root=native.private_directory(root)
     session.verify_plan(plan,plan['sha256'],stored,stored_pin)
     # Deterministic directory prevents a second start of the same campaign.
@@ -463,7 +479,6 @@ def execute(root, plan, stored, stored_pin, model, probe, probe_pin, *, expected
         need(canonical(old)==canonical(rebuilt),'R391_REPORT_REPLAY')
         return rebuilt
     need(not workspace.exists(),'R391_CAMPAIGN_ALREADY_RESERVED_NO_RETRY')
-    need(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'),'R391_GTK_DISPLAY')
     for path in ('/usr/bin/guestfish','/usr/bin/qemu-img','/usr/bin/qemu-system-x86_64'):
         need(os.access(path,os.X_OK),'R391_TOOL_MISSING')
     need(shutil.disk_usage(root).free>=5*1024**3,'R391_DISK_SPACE')
@@ -518,7 +533,7 @@ def main(argv=None):
         need((a.authorize==AUTH and a.rust_probe is not None and a.campaign_manifest_sha256 is None) or (a.verify_sha256 is not None and a.rust_probe is None and a.campaign_manifest_sha256 is not None),'R391_AUTHORIZATION_SCOPE')
         root=native.private_directory(a.root)
         plan,stored,model=load_inputs(root,a.plan_root,a.stored_root,a.model_report,a.plan_sha256,a.stored_sha256,a.model_sha256)
-        doc=execute(root,plan,stored,a.stored_sha256,model,a.rust_probe,a.rust_sha256,expected=a.verify_sha256,manifest_pin=a.campaign_manifest_sha256)
+        doc=execute(root,plan,stored,a.stored_sha256,model,a.rust_probe,a.rust_sha256,expected=a.verify_sha256,manifest_pin=a.campaign_manifest_sha256,authorization=a.authorize)
         if a.texto: sys.stdout.write(render(doc,model))
         else: sys.stdout.buffer.write(canonical(doc)+b'\n')
         return 0
