@@ -53,3 +53,71 @@ class NativeQueryTests(unittest.TestCase):
     def test_source_roundtrip(self):
         sources=q.rebuild(self.bundle['sources']);self.assertEqual(q.source_documents(sources),self.bundle['sources'])
         self.assertEqual(set(sources),set(self.bundle['sources']))
+
+    def test_conditional_analysis_same_native_generation(self):
+        from fractions import Fraction
+        from ardrec.analytics.exact_preview import digest
+        path,pin=self.document(self.bundle);before=q.scan(self.root)
+        original=q.query(self.root,path,pin)
+        report=q.query(self.root,path,pin,include_analysis=True)
+        self.assertEqual(report['schema'],q.SCHEMA+'-analysis')
+        self.assertEqual(report['analysis_scope'],'CONDITIONAL_MATHEMATICAL_ENVELOPE_ONLY')
+        for k in ('record_id','execution_id','configuration_sha256','generation','head_sha256',
+                  'snapshot_sha256','source_sha256','current_state_sha256','attempts','p8'):
+            self.assertEqual(original[k],report[k])
+        self.assertFalse(report['operational_dispatch']);self.assertEqual(report['a6'],'ND')
+        self.assertIsNone(report['confirmed_rf']);self.assertEqual(report['physical_observations'],0)
+        for old,u in zip(original['services'],report['services'],strict=True):
+            a=u['conditional_analysis'];e=a['conditional_envelope']
+            self.assertEqual(old,{k:v for k,v in u.items() if k!='conditional_analysis'})
+            self.assertEqual(e['scope'],'MATHEMATICAL_POSSIBILITY_NOT_CONFIDENCE_INTERVAL')
+            lo,hi=map(Fraction,e['rf_interval'])
+            self.assertTrue(0<=lo<=hi<=1)
+            self.assertIsNone(a['rf_candidate']);self.assertIsNone(a['confirmed_rf'])
+        self.assertEqual(report['sha256'],digest({k:v for k,v in report.items() if k!='sha256'}))
+        self.assertEqual(before,q.scan(self.root))
+        self.assertIn('ENVOLVENTE_CONDICIONAL_NO_ESTIMACION',q.render(report))
+
+    def test_export_matches_analysis_and_is_exclusive(self):
+        path,pin=self.document(self.bundle);before=q.scan(self.root)
+        with TemporaryDirectory(prefix='ardrec-export-test-') as tmp:
+            out=Path(tmp).resolve()/'report.json'
+            expected=q.query(self.root,path,pin,include_analysis=True)
+            actual=q.export_query(self.root,path,pin,out)
+            self.assertEqual(actual,expected);self.assertEqual(out.read_bytes(),canonical(expected))
+            self.assertEqual(out.stat().st_mode&0o777,0o600)
+            with self.assertRaisesRegex(ValueError,'A10_EXPORT_EXISTS'):
+                q.export_query(self.root,path,pin,out)
+            self.assertEqual(out.read_bytes(),canonical(expected))
+        self.assertEqual(before,q.scan(self.root))
+
+    def test_export_cannot_write_source_or_symlink(self):
+        path,pin=self.document(self.bundle)
+        with self.assertRaisesRegex(ValueError,'A10_EXPORT_PATH'):
+            q.export_query(self.root,path,pin,self.root/'forbidden.json')
+        self.assertFalse((self.root/'forbidden.json').exists())
+        with TemporaryDirectory(prefix='ardrec-export-test-') as tmp:
+            out=Path(tmp).resolve()/'report.json';out.symlink_to(path)
+            with self.assertRaisesRegex(ValueError,'A10_EXPORT_EXISTS'):
+                q.export_query(self.root,path,pin,out)
+            self.assertTrue(out.is_symlink())
+
+    def test_export_bad_source_pin_creates_no_file(self):
+        path,pin=self.document(self.bundle)
+        with TemporaryDirectory(prefix='ardrec-export-test-') as tmp:
+            out=Path(tmp).resolve()/'report.json'
+            with self.assertRaisesRegex(ValueError,'A10_BUNDLE_PIN'):
+                q.export_query(self.root,path,'0'*64,out)
+            self.assertFalse(out.exists())
+
+    def test_export_cli_same_report(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        path,pin=self.document(self.bundle)
+        with TemporaryDirectory(prefix='ardrec-export-test-') as tmp:
+            out=Path(tmp).resolve()/'report.json';stream=StringIO()
+            with redirect_stdout(stream):
+                rc=q.main(['--root',str(self.root),'--bundle',str(path),'--sha256',pin,'--exportar',str(out)])
+            self.assertEqual(rc,0)
+            self.assertIn('A10_EXPORT_SHA256='+hashlib.sha256(out.read_bytes()).hexdigest(),stream.getvalue())
+            self.assertEqual(json.loads(out.read_bytes())['analysis_scope'],'CONDITIONAL_MATHEMATICAL_ENVELOPE_ONLY')

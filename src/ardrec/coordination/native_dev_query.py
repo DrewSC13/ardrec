@@ -92,7 +92,7 @@ def rebuild(d):
 def pin(value):
     need(type(value) is str and re.fullmatch('[0-9a-f]{64}',value) is not None,'A10_PIN'); return value
 
-def query(root,bundle_path,expected):
+def query(root,bundle_path,expected,*,include_analysis=False):
     need(os.geteuid()!=0,'A10_ROOT_FORBIDDEN')
     root=private_dir(root); bundle_path=Path(bundle_path)
     raw=read_private(bundle_path,2*1024*1024)
@@ -121,6 +121,23 @@ def query(root,bundle_path,expected):
                     expected_semantic_source_sha256=pins['source_sha256']) as s:
                     need(s.recovery_action=='NONE','A10_RECOVERY_REQUIRES_REVIEW')
                     v=consumers.consume(s,expected_head=pins['head_sha256'],expected_snapshot=pins['snapshot_sha256'],expected_source=pins['source_sha256'])
+                    analysis = {}
+                    if include_analysis:
+                        from ardrec.analytical_references import decode
+                        from ardrec.coordination import native_risk_integration as risk
+                        for item in s.analytical_snapshot.references.object_bytes:
+                            obj = decode(item)
+                            if obj['role'] != 'characterization':
+                                continue
+                            sid = obj['service_scenario_id']
+                            need(sid not in analysis, 'A10_ANALYSIS_DUPLICATE')
+                            ordinal, frozen = risk.baseline(obj['payload'])
+                            analysis[sid] = {'frozen': frozen,
+                                'conditional_envelope': risk.envelope(ordinal),
+                                'rf_candidate': None, 'confirmed_rf': None,
+                                'technical_truth_accredited': False}
+                        need(set(analysis)=={u['service_scenario_id'] for u in v['services']},
+                             'A10_ANALYSIS_SCOPE')
             p=provenance.build(store_path,**kw)
             m=receipts.build(store_path,provenance_kwargs=kw,support_root=clone/DIRS[2],parameter_root=clone/DIRS[3])
             need(v['sha256']==pins['consumer_sha256'] and p['sha256']==pins['provenance_sha256'] and m['sha256']==pins['receipt_material_sha256'],'A10_REPORT_PINS')
@@ -143,6 +160,11 @@ def query(root,bundle_path,expected):
                     'content_bound_parameter_pairs':m['content_bound_parameter_pairs'],
                     'a6':'ND','confirmed_rf':None,'operational_dispatch':False,'physical_observations':0,'p8':'NO-GO',
                     'recovery_action':'NONE','original_content_unchanged':True,'live_freshness_accredited':False}
+            if include_analysis:
+                report['schema']=SCHEMA+'-analysis'
+                report['analysis_scope']='CONDITIONAL_MATHEMATICAL_ENVELOPE_ONLY'
+                for u in units:
+                    u['conditional_analysis']=analysis[u['service_scenario_id']]
             report['sha256']=digest(report);return report
     finally: os.umask(old_umask)
 
@@ -152,6 +174,9 @@ def render(report):
         lines.append('SERVICIO='+json.dumps(u['service_scenario_id'],ensure_ascii=True)+' ESTADO='+u['confirmed_phase']+' CANDIDATO='+u['candidate_phase'])
         for key in ('declared_r0','declared_criticality','published_analysis','cases','control_status','objective_status','evidence_conditions','closure','role_pins'):
             lines.append('  '+key.upper()+'='+json.dumps(u[key],ensure_ascii=True,sort_keys=True,separators=(',',':')))
+        if 'conditional_analysis' in u:
+            lines.append('  ENVOLVENTE_CONDICIONAL_NO_ESTIMACION='+json.dumps(
+                u['conditional_analysis']['conditional_envelope']['rf_interval'],separators=(',',':')))
         lines.append(f"  EJECUCIONES={u['incorporated_case_executions']} RECIBOS={u['incorporated_receipt_count']} A6=ND RF_CONFIRMADO=ND")
     for a in report['attempts']: lines.append('INTENTO='+json.dumps(a,ensure_ascii=True,sort_keys=True,separators=(',',':')))
     lines.extend([f"SOPORTES={report['content_bound_supports']} PARAMETROS={report['content_bound_parameter_pairs']}",'A6=ND RF_CONFIRMADO=ND P8=NO-GO DESPACHO=NO','FRESCURA_FISICA=NO ACREDITADA',f"REPORT_SHA256={report['sha256']}"])
@@ -173,13 +198,47 @@ def run_tui(report):
         for row in rows: print(json.dumps(row,ensure_ascii=True,sort_keys=True,separators=(',',':')))
 
 
+def export_query(root,bundle_path,expected,destination):
+    """Persist the verified analysis in a separate private file, never overwrite.
+
+    An interrupted/failed export is preserved and must not be retried in place.
+    This is an A10 report, not an A9 generation or an execution permission.
+    """
+    root=private_dir(root); destination=Path(destination)
+    parent=private_dir(destination.parent)
+    need(destination.is_absolute() and destination == parent/destination.name
+         and destination.name not in ('','.','..')
+         and not destination.is_relative_to(root)
+         and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json',destination.name) is not None,
+         'A10_EXPORT_PATH')
+    need(not destination.exists() and not destination.is_symlink(),'A10_EXPORT_EXISTS')
+    report=query(root,bundle_path,expected,include_analysis=True)
+    raw=canonical(report)
+    need(0<len(raw)<=MAX_FILE,'A10_EXPORT_SIZE')
+    fd=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+    with os.fdopen(fd,'wb') as out:
+        out.write(raw);out.flush();os.fsync(out.fileno())
+    fd=os.open(parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+    need(read_private(destination)==raw,'A10_EXPORT_VERIFY')
+    return report
+
+
 def main(argv=None):
     ap=argparse.ArgumentParser(description='A10 / consulta de copia nativa DEV fijada; no despacho')
     ap.add_argument('--root',type=Path,required=True);ap.add_argument('--bundle',type=Path,required=True);ap.add_argument('--sha256',required=True)
     mode=ap.add_mutually_exclusive_group(required=True);mode.add_argument('--json',action='store_true');mode.add_argument('--texto',action='store_true');mode.add_argument('--tui',action='store_true')
+    mode.add_argument('--exportar',type=Path,help='archivo JSON nuevo en directorio privado separado')
+    ap.add_argument('--analisis',action='store_true',help='envolvente matematica condicional, nunca Rf confirmado')
     a=ap.parse_args(argv)
     try:
-        r=query(a.root,a.bundle,a.sha256)
+        if a.exportar is not None:
+            r=export_query(a.root,a.bundle,a.sha256,a.exportar)
+            print('A10_EXPORT_SHA256='+hashlib.sha256(canonical(r)).hexdigest())
+            print('A10_EXPORT_REPORT_SHA256='+r['sha256'])
+            return 0
+        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis)
         if a.json: sys.stdout.buffer.write(canonical(r)+b'\n')
         elif a.tui: run_tui(r)
         else: sys.stdout.write(render(r))
