@@ -121,3 +121,107 @@ class NativeQueryTests(unittest.TestCase):
             self.assertEqual(rc,0)
             self.assertIn('A10_EXPORT_SHA256='+hashlib.sha256(out.read_bytes()).hexdigest(),stream.getvalue())
             self.assertEqual(json.loads(out.read_bytes())['analysis_scope'],'CONDITIONAL_MATHEMATICAL_ENVELOPE_ONLY')
+
+    def preparation_context(self):
+        from ardrec.coordination import r389_session_binding as session
+        from test_r389_session_binding import fixture
+        stored=fixture();sp=stored['sha256']
+        plan=session.build_plan(stored,sp,'1'*32,['2'*32,'3'*32,'4'*32],['5'*32,'6'*32,'7'*32])
+        return plan,plan['sha256'],stored,sp
+
+    def preparation_files(self, folder):
+        context=self.preparation_context();plan,pp,stored,sp=context
+        p=folder/'plan.json';s=folder/'stored.json'
+        for path,doc in ((p,plan),(s,stored)):
+            path.write_bytes(canonical(doc));path.chmod(0o600)
+        return context, ['--plan',str(p),'--plan-pin',pp,'--stored',str(s),'--stored-pin',sp]
+
+    def test_preparation_three_protocols(self):
+        r=q.preparation(self.preparation_context())
+        self.assertEqual({x['protocol'] for x in r['binding']['bindings']},{'ssh','ftp','smb'})
+        self.assertFalse(r['operational_dispatch']);self.assertFalse(r['native_a5_reserved'])
+        self.assertEqual(r['a6'],'ND');self.assertIsNone(r['confirmed_rf'])
+
+    def test_preparation_wrong_pin(self):
+        p,_,s,sp=self.preparation_context()
+        with self.assertRaises(ValueError):q.preparation((p,'0'*64,s,sp))
+
+    def test_prepared_query_same_retained_generation(self):
+        path,pin=self.document(self.bundle);before=q.scan(self.root)
+        a=q.query(self.root,path,pin,include_analysis=True)
+        r=q.query(self.root,path,pin,include_analysis=True,prepared=self.preparation_context())
+        for k in ('generation','head_sha256','snapshot_sha256','services','attempts'):
+            self.assertEqual(a[k],r[k])
+        self.assertEqual(len(r['preparation']['rows']),3)
+        self.assertTrue(all(not row['retained_attempt_id_match'] for row in r['preparation']['rows']))
+        self.assertEqual(before,q.scan(self.root));self.assertIn('PREPARACION=',q.render(r))
+
+    def test_prepared_cross_attempt_denied(self):
+        context=self.preparation_context();row=q.preparation(context)['binding']['bindings'][0]
+        r={'services':[{'service_scenario_id':row['native_service_id']}],
+           'attempts':[{'attempt_id':row['attempt_id'],'service_scenario_id':'OTHER',
+                        'protocol':row['protocol'],'derived_case_id':row['family_id']+'-DEV-01'}]}
+        with self.assertRaisesRegex(ValueError,'A10_PLAN_ATTEMPT_CONTEXT'):q.correlate_plan(r,context)
+
+    def test_preparation_cli(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        with TemporaryDirectory(prefix='ardrec-prep-test-') as tmp:
+            context,args=self.preparation_files(Path(tmp).resolve());stream=StringIO()
+            with redirect_stdout(stream):rc=q.main(['--preparacion',*args])
+            self.assertEqual(rc,0);self.assertEqual(json.loads(stream.getvalue()),q.preparation(context))
+
+    def test_prepared_export_same_report(self):
+        path,pin=self.document(self.bundle);context=self.preparation_context()
+        with TemporaryDirectory(prefix='ardrec-prep-export-') as tmp:
+            out=Path(tmp).resolve()/'report.json'
+            r=q.export_query(self.root,path,pin,out,prepared=context)
+            self.assertEqual(r,q.query(self.root,path,pin,include_analysis=True,prepared=context))
+            self.assertEqual(out.read_bytes(),canonical(r))
+
+    def test_prepared_tui_navigation(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        path,pin=self.document(self.bundle)
+        r=q.query(self.root,path,pin,prepared=self.preparation_context())
+        stream=StringIO()
+        with patch('builtins.input',side_effect=['p','q']), redirect_stdout(stream):q.run_tui(r)
+        self.assertIn('p=preparacion',stream.getvalue());self.assertIn('planned_attempt_id',stream.getvalue())
+
+    def test_incomplete_preparation_cli_rejected(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        stream=StringIO()
+        with redirect_stderr(stream):rc=q.main(['--preparacion','--plan',str(self.root/'missing.json')])
+        self.assertEqual(rc,2);self.assertIn('A10_PLAN_ARGUMENTS',stream.getvalue())
+
+    def test_resolve_stored_format_variants(self):
+        p,pp,s,sp=self.preparation_context()
+        raws=[canonical(s),json.dumps(s,indent=2).encode()+b'\n',canonical(s)+b'\n']
+        self.assertEqual(q.resolve_preparation_copies(p,pp,raws,sp),(p,pp,s,sp))
+
+    def test_resolve_stored_duplicates(self):
+        p,pp,s,sp=self.preparation_context()
+        self.assertEqual(q.resolve_preparation_copies(p,pp,[canonical(s)]*2,sp),(p,pp,s,sp))
+
+    def test_resolve_stored_wrong_pin(self):
+        p,pp,s,sp=self.preparation_context()
+        with self.assertRaisesRegex(ValueError,'A10_STORED_PLAN_PIN'):
+            q.resolve_preparation_copies(p,pp,[canonical(s)],'0'*64)
+
+    def test_resolve_stored_tampered_copy(self):
+        p,pp,s,sp=self.preparation_context();bad=deepcopy(s);bad['p8']='GO'
+        with self.assertRaisesRegex(ValueError,'SEAL_MISMATCH'):
+            q.resolve_preparation_copies(p,pp,[canonical(s),canonical(bad)],sp)
+
+    def test_resolve_stored_duplicate_key(self):
+        p,pp,s,sp=self.preparation_context()
+        raw=canonical(s);bad=b'{"sha256":"'+sp.encode()+b'",'+raw[1:]
+        with self.assertRaisesRegex(ValueError,'JSON_DUPLICATE_KEY'):
+            q.resolve_preparation_copies(p,pp,[bad],sp)
+
+    def test_resolve_stored_empty(self):
+        p,pp,s,sp=self.preparation_context()
+        with self.assertRaisesRegex(ValueError,'A10_STORED_COPY_COUNT'):
+            q.resolve_preparation_copies(p,pp,[],sp)

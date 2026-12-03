@@ -92,7 +92,94 @@ def rebuild(d):
 def pin(value):
     need(type(value) is str and re.fullmatch('[0-9a-f]{64}',value) is not None,'A10_PIN'); return value
 
-def query(root,bundle_path,expected,*,include_analysis=False):
+def resolve_preparation_copies(plan, plan_pin, copies, stored_pin):
+    """Reconcile already manifest-verified historical JSON copies, not authority.
+
+    Only the canonical representation may be supplied to the strict A10 reader.
+    The caller retains original raw-byte hashes and never overwrites sources.
+    """
+    from ardrec.experiments import r382_profile_replay as native
+    from ardrec.coordination import native_dev_binding as binding, r387_identity
+    native.sealed(plan, plan_pin)
+    need(plan['r387_sha256'] == pin(stored_pin), 'A10_STORED_PLAN_PIN')
+    need(type(copies) in (list, tuple) and 0 < len(copies) <= 64, 'A10_STORED_COPY_COUNT')
+    normalized = set()
+    for raw in copies:
+        need(type(raw) is bytes and 0 < len(raw) <= 2*1024*1024, 'A10_STORED_COPY_SIZE')
+        doc = parse(raw)
+        need(type(doc) is dict and doc.get('schema') == r387_identity.SCHEMA, 'A10_STORED_COPY_SCHEMA')
+        native.sealed(doc, stored_pin)
+        normalized.add(canonical(doc))
+    need(len(normalized) == 1, 'A10_STORED_SEMANTIC_AMBIGUITY')
+    stored = parse(next(iter(normalized)))
+    context = (plan, plan_pin, stored, stored_pin)
+    binding.prepare(*context)
+    return context
+
+
+def read_plan_context(plan_path, plan_pin, stored_path, stored_pin):
+    """Read two independently pinned, private canonical preparation documents."""
+    from ardrec.coordination import native_dev_binding as binding
+    need(os.geteuid()!=0,'A10_ROOT_FORBIDDEN')
+    docs=[]
+    for path in (plan_path, stored_path):
+        raw=read_private(Path(path),2*1024*1024)
+        doc=parse(raw)
+        need(canonical(doc)==raw,'A10_PLAN_NONCANONICAL')
+        docs.append(doc)
+    context=(docs[0],pin(plan_pin),docs[1],pin(stored_pin))
+    binding.prepare(*context)
+    return context
+
+
+def preparation(context):
+    """The existing R389/A1 guard, not another authority or execution path."""
+    from ardrec.coordination import native_dev_binding as binding
+    need(os.geteuid()!=0,'A10_ROOT_FORBIDDEN')
+    prepared=binding.prepare(*context)
+    report={'schema':SCHEMA+'-preparation', 'scope':'OFFLINE_PREPARATION_ONLY',
+            'binding':prepared, 'native_a5_reserved':False,
+            'physical_observations':0, 'live_freshness_accredited':False,
+            'operational_dispatch':False, 'a6':'ND', 'confirmed_rf':None, 'p8':'NO-GO'}
+    report['sha256']=digest(report)
+    return report
+
+
+def correlate_plan(report, context):
+    """Link IDs in an already verified retained query; never certify physical origin.
+
+    An unmatched planned session is explicitly separate from an observed native
+    attempt. A matching ID is not a replacement for review_incorporated.
+    """
+    prep=preparation(context)
+    units={u['service_scenario_id']:u for u in report['services']}
+    attempts={a['attempt_id']:a for a in report['attempts']}
+    need(len(units)==len(report['services']) and len(attempts)==len(report['attempts']),
+         'A10_PLAN_DUPLICATE_NATIVE_ID')
+    rows=[]
+    for row in prep['binding']['bindings']:
+        sid=row['native_service_id']; aid=row['attempt_id']; attempt=attempts.get(aid)
+        if attempt is not None:
+            need(sid in units and attempt['service_scenario_id']==sid
+                 and attempt['protocol']==row['protocol']
+                 and attempt['derived_case_id'].startswith(row['family_id']+'-'),
+                 'A10_PLAN_ATTEMPT_CONTEXT')
+        rows.append({'protocol':row['protocol'],'native_service_id':sid,
+                     'planned_attempt_id':aid,'native_service_present':sid in units,
+                     'retained_attempt_id_match':attempt is not None,
+                     'documentary_link_reported':attempt is not None and attempt['documentary_link_verified'] is True,
+                     'request_sha256':attempt['request_sha256'] if attempt is not None else None,
+                     'incorporation_generation':attempt['incorporation_generation'] if attempt is not None else None,
+                     'physical_authority':False,'technical_truth_accredited':False})
+    return {'scope':'IDENTIFIER_CORRELATION_ONLY_NOT_R389_RECEIPT_REVIEW',
+            'preparation_sha256':prep['sha256'], 'binding_sha256':prep['binding']['sha256'],
+            'plan_sha256':context[1], 'stored_sha256':context[3],
+            'native_generation':report['generation'], 'native_head_sha256':report['head_sha256'],
+            'rows':rows, 'native_a5_reservation_accredited':False,
+            'physical_freshness_accredited':False, 'operational_dispatch':False}
+
+
+def query(root,bundle_path,expected,*,include_analysis=False,prepared=None):
     need(os.geteuid()!=0,'A10_ROOT_FORBIDDEN')
     root=private_dir(root); bundle_path=Path(bundle_path)
     raw=read_private(bundle_path,2*1024*1024)
@@ -165,6 +252,9 @@ def query(root,bundle_path,expected,*,include_analysis=False):
                 report['analysis_scope']='CONDITIONAL_MATHEMATICAL_ENVELOPE_ONLY'
                 for u in units:
                     u['conditional_analysis']=analysis[u['service_scenario_id']]
+            if prepared is not None:
+                report['schema']+='-prepared'
+                report['preparation']=correlate_plan(report,prepared)
             report['sha256']=digest(report);return report
     finally: os.umask(old_umask)
 
@@ -178,6 +268,8 @@ def render(report):
             lines.append('  ENVOLVENTE_CONDICIONAL_NO_ESTIMACION='+json.dumps(
                 u['conditional_analysis']['conditional_envelope']['rf_interval'],separators=(',',':')))
         lines.append(f"  EJECUCIONES={u['incorporated_case_executions']} RECIBOS={u['incorporated_receipt_count']} A6=ND RF_CONFIRMADO=ND")
+    if 'preparation' in report:
+        lines.append('PREPARACION='+json.dumps(report['preparation'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
     for a in report['attempts']: lines.append('INTENTO='+json.dumps(a,ensure_ascii=True,sort_keys=True,separators=(',',':')))
     lines.extend([f"SOPORTES={report['content_bound_supports']} PARAMETROS={report['content_bound_parameter_pairs']}",'A6=ND RF_CONFIRMADO=ND P8=NO-GO DESPACHO=NO','FRESCURA_FISICA=NO ACREDITADA',f"REPORT_SHA256={report['sha256']}"])
     return '\n'.join(lines)+'\n'
@@ -187,18 +279,19 @@ def run_tui(report):
     print('ARDREC / A10 / TUI NATIVA DEV RETENIDA')
     print(f"GENERACION={report['generation']} HEAD={report['head_sha256']} P8=NO-GO")
     while True:
-        print('Servicios: '+', '.join(f"{i+1}={u['service_scenario_id']}" for i,u in enumerate(report['services']))+' | a=intentos | r=resumen | q=salir',flush=True)
+        print('Servicios: '+', '.join(f"{i+1}={u['service_scenario_id']}" for i,u in enumerate(report['services']))+' | a=intentos | r=resumen'+(' | p=preparacion' if 'preparation' in report else '')+' | q=salir',flush=True)
         try: key=input('A10> ').strip()
         except EOFError: return
         if key=='q': return
         if key=='r': print(render(report),end='');continue
-        if key=='a': rows=report['attempts']
+        if key=='p' and 'preparation' in report: rows=report['preparation']['rows']
+        elif key=='a': rows=report['attempts']
         elif key.isascii() and key.isdigit() and len(key)<=4 and 1<=int(key)<=len(report['services']): rows=[report['services'][int(key)-1]]
         else: print('CONSULTA_NO_RECONOCIDA');continue
         for row in rows: print(json.dumps(row,ensure_ascii=True,sort_keys=True,separators=(',',':')))
 
 
-def export_query(root,bundle_path,expected,destination):
+def export_query(root,bundle_path,expected,destination,*,prepared=None):
     """Persist the verified analysis in a separate private file, never overwrite.
 
     An interrupted/failed export is preserved and must not be retried in place.
@@ -212,7 +305,7 @@ def export_query(root,bundle_path,expected,destination):
          and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json',destination.name) is not None,
          'A10_EXPORT_PATH')
     need(not destination.exists() and not destination.is_symlink(),'A10_EXPORT_EXISTS')
-    report=query(root,bundle_path,expected,include_analysis=True)
+    report=query(root,bundle_path,expected,include_analysis=True,prepared=prepared)
     raw=canonical(report)
     need(0<len(raw)<=MAX_FILE,'A10_EXPORT_SIZE')
     fd=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
@@ -227,18 +320,27 @@ def export_query(root,bundle_path,expected,destination):
 
 def main(argv=None):
     ap=argparse.ArgumentParser(description='A10 / consulta de copia nativa DEV fijada; no despacho')
-    ap.add_argument('--root',type=Path,required=True);ap.add_argument('--bundle',type=Path,required=True);ap.add_argument('--sha256',required=True)
+    ap.add_argument('--root',type=Path);ap.add_argument('--bundle',type=Path);ap.add_argument('--sha256')
+    ap.add_argument('--plan',type=Path);ap.add_argument('--plan-pin');ap.add_argument('--stored',type=Path);ap.add_argument('--stored-pin')
     mode=ap.add_mutually_exclusive_group(required=True);mode.add_argument('--json',action='store_true');mode.add_argument('--texto',action='store_true');mode.add_argument('--tui',action='store_true')
     mode.add_argument('--exportar',type=Path,help='archivo JSON nuevo en directorio privado separado')
+    mode.add_argument('--preparacion',action='store_true',help='preparacion documental, sin reserva ni despacho')
     ap.add_argument('--analisis',action='store_true',help='envolvente matematica condicional, nunca Rf confirmado')
     a=ap.parse_args(argv)
     try:
+        args=(a.plan,a.plan_pin,a.stored,a.stored_pin)
+        need(all(x is not None for x in args) or all(x is None for x in args),'A10_PLAN_ARGUMENTS')
+        prepared=read_plan_context(*args) if args[0] is not None else None
+        if a.preparacion:
+            need(prepared is not None and all(x is None for x in (a.root,a.bundle,a.sha256)) and not a.analisis,'A10_PREPARATION_ARGUMENTS')
+            print(canonical(preparation(prepared)).decode('utf-8'));return 0
+        need(all(x is not None for x in (a.root,a.bundle,a.sha256)),'A10_QUERY_ARGUMENTS')
         if a.exportar is not None:
-            r=export_query(a.root,a.bundle,a.sha256,a.exportar)
+            r=export_query(a.root,a.bundle,a.sha256,a.exportar,prepared=prepared)
             print('A10_EXPORT_SHA256='+hashlib.sha256(canonical(r)).hexdigest())
             print('A10_EXPORT_REPORT_SHA256='+r['sha256'])
             return 0
-        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis)
+        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis,prepared=prepared)
         if a.json: sys.stdout.buffer.write(canonical(r)+b'\n')
         elif a.tui: run_tui(r)
         else: sys.stdout.write(render(r))
