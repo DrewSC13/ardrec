@@ -118,6 +118,25 @@ E3_7_NATIVE_BASE_SHA256 = 'cb6630101f80eb696486d2237ef6d2201160c00dd2a350c8c56f8
 E3_7_NATIVE_CURRENT_SHA256 = 'c8f42c751e6f7c36df8cdbea313b1861b37d4fc667109954292375bc1ba5ceb4'
 AL06_NATIVE_CURRENT_SHA256 = '5c1d9a706ed31e01f095cbac693988174b9ae654fca91b63e7895035fbe5ded9'
 AL06_SOURCE_SHA256 = {'lab/tests/test_al06_evidence_lifecycle.py': '971dd1295db95335d73b88669c43355461ede475395a18c414292db5f71e092e', 'lab/tests/test_al06_native_consumers.py': 'fdf971f730ceb1e6ed7176c41042cbb572c065435159989249d293cdc770b909', 'lab/tests/test_al06_native_risk_integration.py': '7b2643014d737ee2115228cd631f5e345ea4ad17e61c86344ca1cad302fa53c7', 'lab/tests/test_al06_native_semantics.py': '4cc3475eef2bb8e93b2e1841140b1b7e057b0bfb2ad5dc708ed909460e963334', 'lab/tests/test_al06_reconciled_provenance.py': 'eac3404902a7523d2804df8d256f351efcbeee051c64996e04471617bad21fe9', 'lab/tests/test_al06_review_semantics.py': '9d38061352427e4844a737d54ba5dc903a32287cf579d798dd812817ca55a863', 'lab/tests/test_al06_reviewed_preparation.py': '90c9de42b0b13a26a5fe9020c33f86b9a73e9953e7299d1858f0741debf430f7', 'lab/tests/test_al06_reviewed_result.py': '7ee2c3c9b151d006747062846fd996332dbb4b5b4f250f57522cd69773644276', 'lab/tests/test_al06_semantic_publication.py': '6167872f4235e0de1afc8f842df50ccbc7725926216a466a8a552b96b47c2d60', 'src/ardrec/coordination/analytical_semantic_contract.py': '5f67e42498d8e245a130af1076180faf7eb1ae457783d3250736b153bd70322f', 'src/ardrec/coordination/durable_source_guards.py': '421432c11a38517eb35b850b4c74bf369237d94730696891ac4d99d544c54dd6', 'src/ardrec/coordination/e3_analytical_state_contract.py': 'f15eae3aa6e8322ed93da34ed9a6202f8b774ca56af446ba99942b21113bc8d2', 'src/ardrec/coordination/e3_native_semantic_contract.py': '2ff4eb5cdee67ab71b1a0db72a52e1b44d403a5e0b2e5f28bf9a1c630df58ea7', 'src/ardrec/coordination/native_analytical_consumers.py': 'fda6849d79332e5638f65a7be6babd001e16b31e76606b075787d873656ab5c7', 'src/ardrec/coordination/native_analytical_contract.py': 'f2bf75776592f39f7516d67b9f63d893a138cfe65a0f9c58e71e286e82a74085', 'src/ardrec/coordination/native_risk_integration.py': '2a22d679a9b78a2121b336b8910a5c7fbfb3656f03d392fbe37bb2afaf033496', 'src/ardrec/evidence/native_evidence_lifecycle.py': '53ce309d57f21bae63cb1ec249eb88aee2d8abd6605b17cc2473ba911b890dbb', 'src/ardrec/evidence/native_evidence_provenance.py': 'e7b82e3012f226aadc461ad4132418e0e200e48007190d5ca9af432e4cc431ca'}
+# AL-06-0030-R6: current reviewed source revision; preserve original AL06 pins.
+# Documentary software coverage only. No operational or scientific acceptance.
+AL06_0030_REVIEWED_COMMIT = '3ffae8c6af3ae892a8007d467b831047f9d0d91f'
+AL06_0030_HISTORICAL_SHA256 = {
+    'src/ardrec/coordination/native_risk_integration.py': '2a22d679a9b78a2121b336b8910a5c7fbfb3656f03d392fbe37bb2afaf033496',
+    'src/ardrec/evidence/native_evidence_lifecycle.py': '53ce309d57f21bae63cb1ec249eb88aee2d8abd6605b17cc2473ba911b890dbb',
+}
+AL06_0030_CURRENT_SHA256 = {
+    'lab/tests/test_al06_read_lifecycle.py': '98730f5a419b9e429003b47b4628430523904d279d076bfd50dc824f4b4071d9',
+    'lab/tests/test_al06_read_replay_cost.py': '6d927ca2193dd093393a219f2fdd53e27ec5f1933b4049fe40c2339aaf56eb9f',
+    'src/ardrec/coordination/e3_evidence_chain.py': '0495e04646c6d860759450372e03c3ece88f346d23d9d38fcc9a7bd16d881287',
+    'src/ardrec/coordination/native_admission.py': '8ff950ff4bb29af1545835589a0fe57498cefca4c86836d23c487721689dd87b',
+    'src/ardrec/coordination/native_family_material.py': '2e4568d07d62618c5f2d82685f7d76d73e79097707bce49f5634f077dd4a1e25',
+    'src/ardrec/coordination/native_risk_integration.py': '0797dd127b3fe76fc47483c3c0d978de39e269c66c1dae419c876a93ed13ca31',
+    'src/ardrec/evidence/native_content_review.py': '6b985289958186f6417393eefec2604b5359389657b5f932465d48c786921eb3',
+    'src/ardrec/evidence/native_evidence_lifecycle.py': '979b30ca1a91bf14d6a97db96487f4b52ecd35a89d1030bfc47a7ee00888dce6',
+    'src/ardrec/evidence/native_family_review.py': '35e3deaf6e94e3c244fa026cee2fb37033c846e90542a1847dce32e1a0dc9269',
+}
+
 E3_7_SOURCE_SHA256 = {
     'src/ardrec/persistence/generation_custody.py': '312ba869d4259ff4dad5713041d5c47a97fcf9f13fc767afed40bb02edc77afd',
     'src/ardrec/persistence/tpm_nv_custody.py': '88bce68c621880b93fc63bc0e6e23113eea59fcd3ec01826d1c8b7ce853a4a94',
@@ -588,6 +607,24 @@ def verify_p8_rust_inventory(observed, checks):
     }
 
 
+def verify_al06_reviewed_sources(root):
+    # A reviewed revision must be exact, not an exemption from hash checking.
+    require(set(AL06_SOURCE_SHA256) & set(AL06_0030_CURRENT_SHA256)
+            == set(AL06_0030_HISTORICAL_SHA256),
+            'Inventario historico AL-06-0030 alterado')
+    for path, historical in AL06_0030_HISTORICAL_SHA256.items():
+        require(AL06_SOURCE_SHA256[path] == historical,
+                'Huella historica AL-06-0030 alterada: ' + path)
+    for path, historical in AL06_SOURCE_SHA256.items():
+        digest = AL06_0030_CURRENT_SHA256.get(path, historical)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                'Fuente AL-06 modificada: ' + path)
+    for path, digest in AL06_0030_CURRENT_SHA256.items():
+        if path not in AL06_SOURCE_SHA256:
+            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                    'Fuente AL-06-0030 modificada: ' + path)
+
+
 def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_note=True):
     registry = read(root, REGISTRY) if registry is None else registry
     evidence = read(root, EVIDENCE) if evidence is None else evidence
@@ -675,9 +712,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     for path, digest in E3_7_SOURCE_SHA256.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 "Fuente E3.7 modificada: " + path)
-    for path, digest in AL06_SOURCE_SHA256.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
-                "Fuente AL-06 modificada: " + path)
+    verify_al06_reviewed_sources(root)
     for path, digest in AL07_SOURCE_SHA256.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 "Fuente AL-07 modificada: " + path)
