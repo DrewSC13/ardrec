@@ -625,9 +625,13 @@ def verify_al06_reviewed_sources(root):
                     'Fuente AL-06-0030 modificada: ' + path)
 
     # AL-06-0032: explicit additional pins, historical revisions unchanged.
+    # AL-06-0036: exact reviewed successors; retain AL-06-0032 pins above/below.
+    al06_0036 = {'src/ardrec/coordination/native_dev_query.py': 'c602b51245da8f0af08b596c7a9f1f9de4d3605d3138445bdf538f001d3f99bb', 'lab/tests/test_al06_native_query.py': 'ca53461c6937f46f9519bb5cc4e4060a15d15323c1bf9bd9e36233a00b599191'}
     for path, digest in {'src/ardrec/__main__.py': '1e7b7efdc02bfdd5ff9d7a8ff89d31f6f775bac7383a60956f34c0302b977c65', 'src/ardrec/coordination/native_dev_query.py': '1bb2040c94a8cd81e831c7aa8a8d892dc26393df1396e25da9e7bd094a7103b8', 'lab/tests/test_al06_native_query.py': '864693df7b8f8887b4843856867edc0063c8949c9da5ff879686646e1fe5e549', 'docs/AL-06-0032-native-query.md': '3987942146ef2644f49182af9687addced38c28297d684c7cd9955bec2c259e5'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
-                'Fuente AL-06-0032 modificada: ' + path)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0036.get(path, digest),
+                'Fuente AL-06-0032/0036 modificada: ' + path)
+    require(hashlib.sha256(relative(root, 'docs/AL-06-0036-native-analysis-export.md').read_bytes()).hexdigest() == '971bdc7d095e2b04d15d7493bfdfa92a992a0443d455da37c3051e4e742bcbfa',
+            'Fuente AL-06-0036 modificada: ' + 'docs/AL-06-0036-native-analysis-export.md')
 
     # AL-06-0034: new prospective binding sources only.
     for path, digest in {'src/ardrec/coordination/native_dev_binding.py': '53c460c6081a95d1e38a6912c979cee3b1016d8d59e69dd3f9dc146ef02096b5', 'lab/tests/test_al06_dev_binding.py': 'ff1d3473057de2e911adb11d162031477077fd8258867630d9a600f52779c301', 'docs/AL-06-0034-native-dev-binding.md': '8c50d6eb4ee943f98667ed49588de7980ff0151ecaaab8584be445aad7983342'}.items():
