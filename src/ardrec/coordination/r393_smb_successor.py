@@ -165,7 +165,7 @@ def execute(root, previous, prior_pin, partial, partial_pin, old_plan, stored, s
     need(previous['partial_sha256']==partial_pin and partial['plan_sha256']==old_plan['sha256'],'R393_PARTIAL_SOURCE')
     workspace = root/('R393-SMB-SUCCESSOR-'+old_plan['sha256'])
     need(not workspace.exists() and not workspace.is_symlink(),'R393_ALREADY_RESERVED_NO_RETRY')
-    need(os.geteuid()!=0 and (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')),'R393_HOST_SCOPE')
+    need(os.geteuid()!=0,'R393_HOST_SCOPE')
     for p in ('/usr/bin/guestfish','/usr/bin/qemu-img','/usr/bin/qemu-system-x86_64'):
         need(os.access(p,os.X_OK),'R393_TOOL_MISSING')
     need(shutil.disk_usage(root).free>=5*1024**3,'R393_DISK_SPACE')

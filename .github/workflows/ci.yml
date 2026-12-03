@@ -348,6 +348,21 @@ jobs:
           print("AL06_READ_LIFECYCLE=8/8")
           PYAL06BRIDGE
 
+      - name: AL-06 headless DEV contract / Contrato DEV sin interfaz grafica
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06HEADLESS'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_al06_headless_dev.py')
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit('AL06_HEADLESS_DISCOVERY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses or result.testsRun != 8):
+              raise SystemExit('AL06_HEADLESS_FAIL')
+          print('AL06_HEADLESS=8/8')
+          PYAL06HEADLESS
+
       - name: AL-06 prospective native DEV binding / Vinculacion prospectiva DEV
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06BIND'

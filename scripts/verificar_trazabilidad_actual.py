@@ -634,6 +634,11 @@ def verify_al06_reviewed_sources(root):
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 'Fuente AL-06-0034 modificada: ' + path)
 
+    # AL-06-0035: new headless backend revision, historical pins unchanged.
+    for path, digest in {'src/ardrec/coordination/r391_dev_capture.py': '200f641fb495389c6ff5101f3e54557aaef2605acd667022defc7a9571f258d3', 'src/ardrec/coordination/r393_smb_successor.py': 'd44a0ede68f793d516f5f87a8ea596360f7728df899f3cbb49e43f086e796fd6', 'lab/tests/test_al06_headless_dev.py': '2bd0cfddea1a7ba587c05e2503e5369aa1dfc74e75dd42d555878a1826f37334', 'docs/AL-06-0035-headless-dev.md': '486ed37ab3551c5d9743f6fa265a247ad8f5d9bdcbfd3015fa814991f96e3947'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                'Fuente AL-06-0035 modificada: ' + path)
+
 
 def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_note=True):
     registry = read(root, REGISTRY) if registry is None else registry
