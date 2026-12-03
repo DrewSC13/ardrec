@@ -481,6 +481,21 @@ def build(
         **support_kwargs,
     )
 
+    result = _build_from_sources(plan, expected_plan_sha256, source, support_report)
+
+    require(
+        canonical(provenance.build(
+            store_path,
+            **support_kwargs["provenance_kwargs"],
+        )) == canonical(source),
+        "FAMILY_SOURCE_CHANGED_DURING_REVIEW",
+    )
+
+    return result
+
+
+def _build_from_sources(plan, expected_plan_sha256, source, support_report):
+    """Internal pure derivation; producer must replay its own sources."""
     require(
         source["sha256"]
             == support_report["provenance_sha256"],
@@ -507,14 +522,6 @@ def build(
             specs,
             source["record_id"],
         ))
-
-    require(
-        canonical(provenance.build(
-            store_path,
-            **support_kwargs["provenance_kwargs"],
-        )) == canonical(source),
-        "FAMILY_SOURCE_CHANGED_DURING_REVIEW",
-    )
 
     result = {
         "schema": SCHEMA,
