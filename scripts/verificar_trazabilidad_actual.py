@@ -629,6 +629,11 @@ def verify_al06_reviewed_sources(root):
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 'Fuente AL-06-0032 modificada: ' + path)
 
+    # AL-06-0034: new prospective binding sources only.
+    for path, digest in {'src/ardrec/coordination/native_dev_binding.py': '53c460c6081a95d1e38a6912c979cee3b1016d8d59e69dd3f9dc146ef02096b5', 'lab/tests/test_al06_dev_binding.py': 'ff1d3473057de2e911adb11d162031477077fd8258867630d9a600f52779c301', 'docs/AL-06-0034-native-dev-binding.md': '8c50d6eb4ee943f98667ed49588de7980ff0151ecaaab8584be445aad7983342'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                'Fuente AL-06-0034 modificada: ' + path)
+
 
 def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_note=True):
     registry = read(root, REGISTRY) if registry is None else registry
