@@ -294,7 +294,7 @@ def run_tui(report):
 def export_query(root,bundle_path,expected,destination,*,prepared=None):
     """Persist the verified analysis in a separate private file, never overwrite.
 
-    An interrupted/failed export is preserved and must not be retried in place.
+    An interrupted/failed export preserves pending material; never retry in place.
     This is an A10 report, not an A9 generation or an execution permission.
     """
     root=private_dir(root); destination=Path(destination)
@@ -308,12 +308,30 @@ def export_query(root,bundle_path,expected,destination,*,prepared=None):
     report=query(root,bundle_path,expected,include_analysis=True,prepared=prepared)
     raw=canonical(report)
     need(0<len(raw)<=MAX_FILE,'A10_EXPORT_SIZE')
-    fd=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+    # Stage complete bytes on the same filesystem, before exposing the final name.
+    # On error retain the private pending directory. Never retry in place.
+    from tempfile import mkdtemp
+    pending=Path(mkdtemp(prefix='.ardrec-a10-pending-',dir=parent))
+    partial=pending/'report.json'
+    fd=os.open(partial,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
     with os.fdopen(fd,'wb') as out:
         out.write(raw);out.flush();os.fsync(out.fileno())
-    fd=os.open(parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
-    try: os.fsync(fd)
-    finally: os.close(fd)
+    need(read_private(partial)==raw,'A10_EXPORT_STAGE_VERIFY')
+    def sync_dir(path):
+        fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+    sync_dir(pending)
+    sync_dir(parent)
+    # link is exclusive: it cannot replace an existing destination. A crash
+    # after link and before unlink leaves both names; the strict reader rejects
+    # that two-link state. It requires review, never automatic retry.
+    os.link(partial,destination,follow_symlinks=False)
+    sync_dir(parent)
+    partial.unlink()
+    sync_dir(pending)
+    pending.rmdir()
+    sync_dir(parent)
     need(read_private(destination)==raw,'A10_EXPORT_VERIFY')
     return report
 

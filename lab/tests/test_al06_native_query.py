@@ -225,3 +225,54 @@ class NativeQueryTests(unittest.TestCase):
         p,pp,s,sp=self.preparation_context()
         with self.assertRaisesRegex(ValueError,'A10_STORED_COPY_COUNT'):
             q.resolve_preparation_copies(p,pp,[],sp)
+
+    def test_export_staging_sync_failure_no_final(self):
+        from unittest.mock import patch
+        path,pin=self.document(self.bundle);before=q.scan(self.root)
+        # Isolate the exporter fault from scratch-store synchronization in query.
+        report=q.query(self.root,path,pin,include_analysis=True)
+        with TemporaryDirectory(prefix='ardrec-export-fault-') as tmp:
+            parent=Path(tmp).resolve();out=parent/'report.json'
+            with patch.object(q,'query',return_value=report), patch.object(q.os,'fsync',side_effect=OSError('MODEL_SYNC_FAILURE')):
+                with self.assertRaisesRegex(OSError,'MODEL_SYNC_FAILURE'):
+                    q.export_query(self.root,path,pin,out)
+            self.assertFalse(out.exists()); pending=list(parent.glob('.ardrec-a10-pending-*'))
+            self.assertEqual(len(pending),1);self.assertTrue((pending[0]/'report.json').is_file())
+        self.assertEqual(before,q.scan(self.root))
+
+    def test_export_concurrent_destination_not_overwritten(self):
+        from unittest.mock import patch
+        path,pin=self.document(self.bundle);report=q.query(self.root,path,pin,include_analysis=True)
+        real_link=os.link
+        with TemporaryDirectory(prefix='ardrec-export-race-') as tmp:
+            parent=Path(tmp).resolve();out=parent/'report.json'
+            def race(src,dst,**kwargs):
+                dst.write_bytes(b'CONCURRENT');return real_link(src,dst,**kwargs)
+            with patch.object(q,'query',return_value=report), patch.object(q.os,'link',side_effect=race):
+                with self.assertRaises(FileExistsError):q.export_query(self.root,path,pin,out)
+            self.assertEqual(out.read_bytes(),b'CONCURRENT')
+            pending=list(parent.glob('.ardrec-a10-pending-*'));self.assertEqual(len(pending),1)
+            self.assertEqual((pending[0]/'report.json').read_bytes(),canonical(report))
+
+    def test_export_interrupted_after_link_preserves_review_state(self):
+        from unittest.mock import patch
+        path,pin=self.document(self.bundle);report=q.query(self.root,path,pin,include_analysis=True)
+        real_unlink=Path.unlink
+        with TemporaryDirectory(prefix='ardrec-export-interrupt-') as tmp:
+            parent=Path(tmp).resolve();out=parent/'report.json'
+            def fail_pending(item,*args,**kwargs):
+                if item.parent.name.startswith('.ardrec-a10-pending-'):raise OSError('MODEL_UNLINK_FAILURE')
+                return real_unlink(item,*args,**kwargs)
+            with patch.object(q,'query',return_value=report), patch.object(Path,'unlink',fail_pending):
+                with self.assertRaisesRegex(OSError,'MODEL_UNLINK_FAILURE'):q.export_query(self.root,path,pin,out)
+            self.assertEqual(out.read_bytes(),canonical(report));self.assertEqual(out.stat().st_nlink,2)
+            with self.assertRaisesRegex(ValueError,'A10_PRIVATE_FILE'):q.read_private(out)
+            with self.assertRaisesRegex(ValueError,'A10_EXPORT_EXISTS'):q.export_query(self.root,path,pin,out)
+
+    def test_export_success_no_pending_names(self):
+        path,pin=self.document(self.bundle)
+        with TemporaryDirectory(prefix='ardrec-export-complete-') as tmp:
+            parent=Path(tmp).resolve();out=parent/'report.json'
+            report=q.export_query(self.root,path,pin,out)
+            self.assertEqual(list(parent.iterdir()),[out]);self.assertEqual(out.stat().st_nlink,1)
+            self.assertEqual(q.read_private(out),canonical(report))
