@@ -97,6 +97,71 @@ def check_request(request, request_pin, binding, binding_pin, *, plan, plan_pin,
     return row
 
 
+def review_before_reservation(store, *, request, request_pin, binding, binding_pin,
+                              plan, plan_pin, stored, stored_pin, protocol, catalog,
+                              catalog_pin, expected_head, expected_snapshot, expected_source):
+    """Read-only review of a prospective request against the actual native generation.
+
+    A structurally consistent request is not a grant. This function has no
+    positive authorization path, no reserve, no transition and no executor call.
+    """
+    from ardrec.coordination import native_analytical_consumers as consumers
+    from ardrec.analytical_references import decode
+    need(type(store) is DurableStore, 'NATIVE_STORE_REQUIRED')
+    need(store.temporal_status == 'PASS', 'PRE_RESERVATION_TEMPORAL')
+    report = consumers.consume(store, expected_head=expected_head,
+                               expected_snapshot=expected_snapshot, expected_source=expected_source)
+    row = check_request(request, request_pin, binding, binding_pin, plan=plan,
+                        plan_pin=plan_pin, stored=stored, stored_pin=stored_pin, protocol=protocol)
+    cat, index = provenance.validate_catalog(catalog, catalog_pin)
+    need(all(cat[k] == report[k] for k in ('record_id','execution_id','configuration_sha256')),
+         'PRE_RESERVATION_CONTEXT')
+    need(request['record_id'] == report['record_id'] and request['execution_id'] == report['execution_id']
+         and request['decision_index'] == report['generation'], 'PRE_RESERVATION_REQUEST_CONTEXT')
+    key = (request['service_scenario_id'], request['derived_case_id'])
+    need(key in index, 'PRE_RESERVATION_CATALOG')
+    entry = index[key]
+    # Cross-check the catalog row against the exact characterization published
+    # by the independently pinned native semantic source, not a detached seal.
+    objects = [decode(raw) for raw in store.analytical_snapshot.references.object_bytes]
+    chars = [x['payload'] for x in objects if x['role']=='characterization'
+             and x['service_scenario_id']==key[0]]
+    need(len(chars)==1, 'PRE_RESERVATION_CHARACTERIZATION')
+    cases = [x for x in chars[0]['cases'] if x['derived_case_id']==key[1]]
+    need(len(cases)==1 and cases[0]['catalog_binding']==entry, 'PRE_RESERVATION_CATALOG_BINDING')
+    need(request['payload']['profile_reference']==entry['profile_reference']
+         and request['payload']['parameters_reference']==entry['parameters_reference'],
+         'PRE_RESERVATION_CASE_REFERENCES')
+    units = [u for u in report['services'] if u['service_scenario_id']==key[0]]
+    need(len(units)==1, 'PRE_RESERVATION_SERVICE')
+    decisions = [x for x in units[0]['cases'] if x['case_id']==key[1]]
+    need(len(decisions)==1 and decisions[0]['technical_eligibility']=='ND'
+         and decisions[0]['dispatch_allowed'] is False, 'PRE_RESERVATION_DECISION')
+    blockers = list(decisions[0]['structural_blockers'])
+    if any(a.identity['attempt_id']==request['attempt_id'] for a in store.state.attempts):
+        blockers.append('ATTEMPT_ID_ALREADY_USED')
+    facts = {'structural_readiness': Truth.FALSO if blockers else Truth.VERDADERO,
+             'technical_eligibility': Truth.ND, 'physical_authority': Truth.FALSO}
+    guard = evaluate({'op':'Y','args':[{'op':'CAMPO','nombre':k} for k in facts]},
+                     {k:'LOGICO' for k in facts},facts)
+    need(guard is Truth.FALSO, 'PRE_RESERVATION_GUARD')
+    need(consumers.consume(store, expected_head=expected_head, expected_snapshot=expected_snapshot,
+                           expected_source=expected_source)==report, 'PRE_RESERVATION_DRIFT')
+    return seal({'schema': SCHEMA+'-pre-reservation-review-1',
+                 'scope':'READ_ONLY_PRE_RESERVATION_NOT_AUTHORITY',
+                 'binding_sha256':binding_pin,'plan_sha256':plan_pin,'stored_sha256':stored_pin,
+                 'catalog_sha256':catalog_pin,'consumer_sha256':report['sha256'],
+                 **{k:report[k] for k in ('record_id','execution_id','configuration_sha256','generation',
+                                          'head_sha256','snapshot_sha256','source_sha256','current_state_sha256')},
+                 'protocol':protocol,'session_id':row['session_id'],'attempt_id':row['attempt_id'],
+                 'native_service_id':key[0],'derived_case_id':key[1],'condition_id':entry['condition_id'],
+                 'request_sha256':request_pin,'structural_blockers':sorted(set(blockers)),
+                 'remaining_declared_starts':decisions[0]['remaining_declared_starts'],
+                 'facts':{k:v.value for k,v in facts.items()},'guard':guard.value,
+                 'authority_issued':False,'physical_authority':False,'native_a5_reserved':False,
+                 'dispatch_allowed':False,'a6':'ND','confirmed_rf':None,'p8':'NO-GO'})
+
+
 def bind_reserved(store, *, binding, binding_pin, plan, plan_pin, stored, stored_pin,
                   protocol, request_pin, catalog, catalog_pin, expected_head,
                   expected_snapshot, expected_source):

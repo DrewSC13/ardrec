@@ -117,7 +117,29 @@ class DevBindingTests(unittest.TestCase):
                         c=store.preview_analytical_semantics(expected_generation=g,reference=f'GEN-{g+1}',event=f'PUB-{g+1}')
                         store.publish_analytical_semantics(expected_generation=g,reference=f'GEN-{g+1}',event=f'PUB-{g+1}',snapshot_sha256=install(c))
                     store.transition(sid,Transition.PREPARAR,context(store,Transition.PREPARAR));publish(0)
+                    # Native model only: review the same request before and after a model reservation.
+                    preargs=dict(request=req,request_pin=pin,binding=self.binding,binding_pin=self.bp,
+                        plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,protocol='ssh',
+                        catalog=bundle['catalog'],catalog_pin=bundle['expected_catalog_sha256'],
+                        expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,
+                        expected_source=source_pin)
+                    before_state=store.state
+                    reviewed=b.review_before_reservation(store,**preargs)
+                    self.assertEqual(reviewed['guard'],'FALSO');self.assertFalse(reviewed['dispatch_allowed'])
+                    self.assertFalse(reviewed['native_a5_reserved']);self.assertFalse(reviewed['authority_issued'])
+                    self.assertEqual(reviewed['request_sha256'],pin);self.assertEqual(store.state,before_state)
+                    self.assertEqual(store.head_sha256,preargs['expected_head'])
+                    self.assertNotIn('ATTEMPT_ID_ALREADY_USED',reviewed['structural_blockers'])
+                    # Alter a catalog row and re-seal it; the published characterization must reject it.
+                    changed=deepcopy(bundle['catalog']);changed['bindings'][0]['condition_id']='FOREIGN-COND'
+                    with self.assertRaisesRegex(ValueError,'PRE_RESERVATION_CATALOG_BINDING'):
+                        b.review_before_reservation(store,**(preargs|{'catalog':changed,'catalog_pin':digest(changed)}))
                     store.reserve(req,decision_reference='DEC-1')
+                    preargs['expected_head']=store.head_sha256;after_state=store.state
+                    duplicate=b.review_before_reservation(store,**preargs)
+                    self.assertIn('ATTEMPT_ID_ALREADY_USED',duplicate['structural_blockers'])
+                    self.assertIn('UNRECONCILED_ATTEMPT',duplicate['structural_blockers'])
+                    self.assertFalse(duplicate['dispatch_allowed']);self.assertEqual(store.state,after_state)
                     reserve=b.bind_reserved(store,binding=self.binding,binding_pin=self.bp,plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,protocol='ssh',request_pin=pin,catalog=bundle['catalog'],catalog_pin=bundle['expected_catalog_sha256'],expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,expected_source=source_pin)
                     self.assertFalse(reserve['dispatch_allowed']);self.assertTrue(reserve['native_reservation_observed'])
                     result=deepcopy(FIXTURES['result_completed']);result.update(service_scenario_id=sid,derived_case_id=cid,attempt_id=req['attempt_id'])
@@ -160,3 +182,32 @@ class DevBindingTests(unittest.TestCase):
             self.assertTrue(linked[0]['documentary_link_reported']);self.assertFalse(linked[0]['technical_truth_accredited'])
             self.assertFalse(view['operational_dispatch']);self.assertEqual(view['a6'],'ND')
             self.assertIsNone(view['confirmed_rf']);self.assertEqual(before,query.scan(qr))
+
+    def preflight_args(self, f, store, request=None):
+        req=self.request() if request is None else request
+        return dict(request=req,request_pin=s.sha(encode_message(req)),binding=self.binding,binding_pin=self.bp,
+                    plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,protocol='ssh',
+                    catalog=f.bundle['catalog'],catalog_pin=f.bundle['expected_catalog_sha256'],
+                    expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,
+                    expected_source=store.analytical_source_sha256)
+
+    def test_pre_reservation_wrong_native_head(self):
+        import test_al06_semantic_publication as fixtures
+        f=fixtures.AL06SemanticPublicationTests();f.setUp();self.addCleanup(f.doCleanups)
+        store=f.prepared();args=self.preflight_args(f,store);args['expected_head']='0'*64
+        with self.assertRaisesRegex(ValueError,'AL06_CONSUMER_PIN'):b.review_before_reservation(store,**args)
+
+    def test_pre_reservation_foreign_catalog_case(self):
+        import test_al06_semantic_publication as fixtures
+        f=fixtures.AL06SemanticPublicationTests();f.setUp();self.addCleanup(f.doCleanups)
+        store=f.prepared();args=self.preflight_args(f,store);before=f.tree()
+        with self.assertRaisesRegex(ValueError,'PRE_RESERVATION_CATALOG'):b.review_before_reservation(store,**args)
+        self.assertEqual(before,f.tree())
+
+    def test_pre_reservation_wrong_generation(self):
+        import test_al06_semantic_publication as fixtures
+        f=fixtures.AL06SemanticPublicationTests();f.setUp();self.addCleanup(f.doCleanups)
+        store=f.prepared();req=self.request();req['decision_index']=store.state.confirmed.generation+1
+        args=self.preflight_args(f,store,req);before=f.tree()
+        with self.assertRaisesRegex(ValueError,'PRE_RESERVATION_REQUEST_CONTEXT'):b.review_before_reservation(store,**args)
+        self.assertEqual(before,f.tree())
