@@ -45,6 +45,34 @@ class SupportIntegrityError(ValueError):
     """Stable fail-closed support verification failure."""
 
 
+class SupportContentRejected(SupportIntegrityError):
+    """Bound denial of a submitted support, never a technical A6 verdict."""
+
+    def __init__(self, *, source, manifest_pin, entry):
+        super().__init__("SUPPORT_HASH_MISMATCH")
+        body = {
+            "schema": "ardrec-al06-support-content-rejection-v1",
+            "scope": "DOCUMENTARY_SUPPORT_REJECTION_ONLY",
+            "classification": "INVALIDO", "admitted": False,
+            "cause": "SOPORTES_INVALIDOS",
+            "failure_code": "SUPPORT_HASH_MISMATCH",
+            **{k: source[k] for k in ("record_id", "execution_id",
+                "configuration_sha256", "generation", "head_sha256")},
+            "provenance_sha256": source["sha256"],
+            "manifest_sha256": manifest_pin,
+            "entry": deepcopy(entry),
+            "technical_classification": "ND", "technical_truth_accredited": False,
+            "confirmed_contribution": None, "confirmed_rf": None,
+            "published_generation": None, "operational_dispatch": False,
+            "p8": "NO-GO",
+        }
+        self._disposition = {**body, "sha256": digest(body)}
+
+    @property
+    def disposition(self):
+        return deepcopy(self._disposition)
+
+
 def require(ok, reason):
     if not ok:
         raise SupportIntegrityError(reason)
@@ -414,6 +442,23 @@ def build(
                 except FileNotFoundError:
 
                     row["status"] = "SUPPORT_FILE_MISSING"
+
+                except SupportIntegrityError as exc:
+                    # Only an actual byte-digest mismatch in an already bound
+                    # entry can receive this structured documentary denial.
+                    # All other failures preserve their original exceptions.
+                    if str(exc) != "SUPPORT_HASH_MISMATCH":
+                        raise
+                    final_source = provenance.build(store_path, **provenance_kwargs)
+                    require(canonical(final_source) == canonical(source),
+                            "DURABLE_PROVENANCE_CHANGED")
+                    with open_private_root(support_root) as reopened:
+                        final_root = os.fstat(reopened)
+                        require((original_root.st_dev, original_root.st_ino) ==
+                                (final_root.st_dev, final_root.st_ino),
+                                "SUPPORT_ROOT_REPLACED")
+                    raise SupportContentRejected(source=source,
+                        manifest_pin=expected_manifest_sha256, entry=entry) from exc
 
                 else:
 
