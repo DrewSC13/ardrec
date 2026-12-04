@@ -229,10 +229,27 @@ class NativeSupportIntegrityTests(unittest.TestCase):
 
         path.write_bytes(b"wxyz")
 
-        with self.assertRaisesRegex(
-            ValueError, "SUPPORT_HASH_MISMATCH"
-        ):
+        before = {str(p.relative_to(self.store)): p.read_bytes()
+                  for p in self.store.rglob("*") if p.is_file()}
+        with self.assertRaisesRegex(engine.SupportContentRejected,
+                                    "SUPPORT_HASH_MISMATCH") as caught:
             self.build()
+        r = caught.exception.disposition
+        self.assertEqual((r["classification"], r["admitted"], r["cause"]),
+                         ("INVALIDO", False, "SOPORTES_INVALIDOS"))
+        self.assertEqual(r["entry"], self.manifest["entries"][0])
+        self.assertEqual(r["provenance_sha256"], self.source["sha256"])
+        self.assertEqual(r["manifest_sha256"], digest(self.manifest))
+        self.assertEqual(r["technical_classification"], "ND")
+        self.assertFalse(r["technical_truth_accredited"])
+        self.assertFalse(r["operational_dispatch"])
+        self.assertIsNone(r["confirmed_rf"])
+        self.assertIsNone(r["published_generation"])
+        self.assertEqual(r["sha256"], digest({k: v for k, v in r.items() if k != "sha256"}))
+        r["admitted"] = True
+        self.assertFalse(caught.exception.disposition["admitted"])
+        self.assertEqual(before, {str(p.relative_to(self.store)): p.read_bytes()
+                                 for p in self.store.rglob("*") if p.is_file()})
 
     def test_06_size_and_type_rejected(self):
 

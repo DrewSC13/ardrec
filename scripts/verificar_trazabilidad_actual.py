@@ -608,6 +608,10 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0062: exact bound native support rejection.
+    for path, digest in {'src/ardrec/evidence/native_support_integrity.py': 'ee5e359850d98e3061c48a899cfe493ed990139f12729559b8e175b978c1cbaf', 'lab/tests/test_r361_native_support_integrity.py': '418072eac3ad49523b4edcee7ea1e271b7afce598f1faa13af4ec982243442ec', 'docs/AL-06-0062-native-support-rejection.md': '3c7fa906373d0bfe09c217644f5ef9dffcc20218bf5d3f7f98ae630e65a05d37'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0062 modificada: " + path)
     # AL-06-0059: declared evidence projection.
     for path, digest in {'src/ardrec/evidence/evidence_revision.py': 'df317874ce9d40881d31cd0e630dcbf67631b5c01c40ed306ce70207c8adb851', 'lab/tests/test_r279_evidence_revision.py': '415b1979d83aeeb02e2011e9735a08c0facb41a4a59c19204d73903ce6226163', 'docs/AL-06-0059-declared-evidence-projection.md': '671379e59df70a4b244b559e3d86fba9c5033c6769fa7297639e4d9cc2a07701'}.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
