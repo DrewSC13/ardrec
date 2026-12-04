@@ -30,6 +30,32 @@ def row(name: str, value: Truth, output=None) -> dict:
 
 
 class Figure34IndependentOracle(unittest.TestCase):
+    def test_ref_r07_empty_table_is_nd_without_relaxing_configuration(self):
+        corpus = json.loads((ROOT / 'tests/fixtures/model-reference-v1.json').read_text())
+        ref = next(c for c in corpus['cases'] if c['id'] == 'REF-R07')
+        self.assertEqual(ref['input'], {'rows': []})
+        self.assertEqual(ref['expected'], {'kind': 'ND'})
+        result = decide(ref['input']['rows'], {}, {})
+        self.assertEqual({'kind': result.status.value}, ref['expected'])
+        self.assertIsNone(result.selected)
+        self.assertIsNone(result.output)
+        self.assertEqual(result.evaluations, ())
+        self.assertFalse(result.authorized)
+        for malformed in (None, {}, (), False):
+            with self.subTest(malformed=repr(malformed)):
+                with self.assertRaisesRegex(A1Error, 'tabla_invalida'):
+                    decide(malformed, {}, {})
+        with self.assertRaisesRegex(A1Error, 'ambiente_no_autorizado'):
+            decide([], {}, {'undeclared': Truth.VERDADERO})
+        with self.assertRaisesRegex(A1Error, 'ambiente_tipo_invalido'):
+            decide([], {'flag': 'LOGICO'}, {'flag': True})
+        with self.assertRaisesRegex(A1Error, 'campo_no_autorizado'):
+            decide([], {'flag': 'UNKNOWN'}, {})
+        data = {'format': FORMAT, 'fields': {}, 'services': [{
+            'id': 'FTP01', 'initial_state': 'PREPARADO', 'rules': []}]}
+        with self.assertRaisesRegex(RulePreflightError, 'tabla_invalida'):
+            preflight_rule_configuration(data)
+
     def test_all_false_rows_return_nd_without_erasing_individual_false(self):
         rows = [row('Z', Truth.FALSO), row('B', Truth.FALSO), row('A', Truth.FALSO)]
         decision = decide(rows, {}, {})

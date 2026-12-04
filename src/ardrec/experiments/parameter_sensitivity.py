@@ -113,7 +113,8 @@ def mathematical_profiles():
     )
 
 
-def contribution(dimensions, beta_ap, beta_qf):
+def contribution_components(dimensions, beta_ap, beta_qf):
+    """Componentes racionales del modelo; no acreditan evidencia."""
 
     need(
         type(dimensions) is tuple
@@ -142,7 +143,12 @@ def contribution(dimensions, beta_ap, beta_qf):
         "CONTRIBUTION_INVARIANT",
     )
 
-    return value
+    return {"T": technical, "S": support, "e": value}
+
+
+def contribution(dimensions, beta_ap, beta_qf):
+    """Conserva el retorno racional historico de la contribucion."""
+    return contribution_components(dimensions, beta_ap, beta_qf)["e"]
 
 
 def risk_point(r0, criticality, contributions, replacement, w):

@@ -127,6 +127,26 @@ class OrdinaryClosureTests(unittest.TestCase):
 
         self.assertFalse(result["window_stable"])
 
+        import json
+        from pathlib import Path
+        from fractions import Fraction as F
+        catalog = json.loads((Path(__file__).resolve().parents[2] / 'tests/fixtures/model-reference-v1.json').read_bytes())
+        ref = next(c for c in catalog['cases'] if c['id'] == 'REF-N15')
+        def fraction(v):
+            return F(v['numerator'], v['denominator'])
+        self.assertEqual(a8.EPSILON, fraction(ref['input']['epsilon']))
+        report = a8.convergence([event(1, str(fraction(ref['input']['previous']))), event(2, str(fraction(ref['input']['current'])))])
+        self.assertEqual(len(report['variations']), 1)
+        diff = F(report['variations'][0])
+        self.assertEqual({'difference': {'numerator': diff.numerator, 'denominator': diff.denominator}, 'within_tolerance': a8.variation_within_tolerance(diff)}, ref['expected'])
+        self.assertFalse(report['window_complete'])
+        self.assertFalse(report['window_stable'])
+        self.assertTrue(a8.variation_within_tolerance(F(0)))
+        self.assertTrue(a8.variation_within_tolerance(a8.EPSILON))
+        for invalid in (-F(1,1000), F(2), True, 0, '1/1000'):
+            with self.subTest(invalid=repr(invalid)), self.assertRaises(ValueError):
+                a8.variation_within_tolerance(invalid)
+
     def test_07_duplicates_do_not_create_samples(self):
 
         first = event(1, "1/4")

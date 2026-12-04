@@ -92,6 +92,13 @@ def disjunction(*values):
     return Truth.FALSO
 
 
+def variation_within_tolerance(difference):
+    """Compara una variacion exacta; no certifica una ventana completa."""
+    need(type(difference) is Fraction and 0 <= difference <= 1,
+         "VARIATION_DOMAIN_INVALID")
+    return difference <= EPSILON
+
+
 def convergence(events):
     """Rebuild the active window from the ordered history."""
 
@@ -223,7 +230,7 @@ def convergence(events):
 
     stable = (
         complete
-        and all(value <= EPSILON for value in variations)
+        and all(variation_within_tolerance(value) for value in variations)
     )
 
     return {
