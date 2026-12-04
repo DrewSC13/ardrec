@@ -608,6 +608,10 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0059: declared evidence projection.
+    for path, digest in {'src/ardrec/evidence/evidence_revision.py': 'df317874ce9d40881d31cd0e630dcbf67631b5c01c40ed306ce70207c8adb851', 'lab/tests/test_r279_evidence_revision.py': '415b1979d83aeeb02e2011e9735a08c0facb41a4a59c19204d73903ce6226163', 'docs/AL-06-0059-declared-evidence-projection.md': '671379e59df70a4b244b559e3d86fba9c5033c6769fa7297639e4d9cc2a07701'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0059 modificada: " + path)
     # AL-06-0058: explicit A4 projection.
     for path, digest in {'src/ardrec/selection/greedy_development.py': '2542d4f6b241fd3abb997343e79e8d2829855aa0e8399b739dba65a8aaeca25d', 'lab/tests/test_p14_r27_selection.py': 'f9edb763a96e4deec0944c49e9aded88f50466bafae2dbb4d41a98822cee3ef7', 'docs/AL-06-0058-explicit-selection-model.md': 'd143a51658e78b15a11770c46e3d69fb8e834e738f530a08dda9edfd14ad8639'}.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,

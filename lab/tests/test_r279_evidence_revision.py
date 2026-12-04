@@ -97,6 +97,35 @@ class EvidenceRevisionTests(unittest.TestCase):
         )
 
         self.assertTrue(engine.verify(report))
+        from pathlib import Path
+        import json
+        from fractions import Fraction
+        corpus=json.loads((Path(__file__).resolve().parents[2]/'tests/fixtures/model-reference-v1.json').read_bytes())
+        for case in corpus['cases']:
+            if case['id'] not in ('REF-E01','REF-E05'):continue
+            with self.subTest(ref=case['id']):
+                rows=[]
+                for item in case['input']['units']:
+                    v=item['e'];rows.append({**item,'e':str(Fraction(v['numerator'],v['denominator']))})
+                withdrawal=case['input'].get('withdrawal_authorized',False)
+                r=engine.project_admitted_units(rows,withdrawal_authorized=withdrawal)
+                self.assertTrue(engine.verify_admitted_projection(r,rows,withdrawal_authorized=withdrawal))
+                f=Fraction(r['accumulated_evidence']);obs={'Et':{'numerator':f.numerator,'denominator':f.denominator},'condition_count':r['condition_count']}
+                if withdrawal:
+                    obs['historical_units_preserved']=r['historical_units_preserved']
+                    with self.assertRaisesRegex(ValueError,'PROJECTED_WITHDRAWAL_UNDECLARED'):
+                        engine.project_admitted_units(rows)
+                self.assertEqual(obs,case['expected'])
+                self.assertEqual(r,engine.project_admitted_units(list(reversed(rows)),withdrawal_authorized=withdrawal))
+                self.assertFalse(r['technical_truth_accredited']);self.assertIsNone(r['confirmed_rf'])
+        row={'key':'C1','admitted':True,'current':True,'e':'3/4','supports':['P1']}
+        first=engine.project_admitted_units([row])
+        self.assertEqual(first,engine.project_admitted_units([{**row,'supports':['P1','P1']}]))
+        for invalid in ({**row,'admitted':False},{**row,'current':1},{**row,'e':'2/4'},{**row,'classification':'NEGATIVO_VALIDO'}):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                engine.project_admitted_units([invalid])
+        with self.assertRaisesRegex(ValueError,'PROJECTED_DUPLICATE_CONDITION'):
+            engine.project_admitted_units([row,row])
 
     def test_02_equivalent_revision_counted_once(self):
 
