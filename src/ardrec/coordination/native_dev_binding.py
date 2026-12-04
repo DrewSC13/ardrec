@@ -97,6 +97,25 @@ def check_request(request, request_pin, binding, binding_pin, *, plan, plan_pin,
     return row
 
 
+def _published_case_binding(store, key, entry, catalog_pin, source_pin, *, prefix):
+    """One characterization check before and after a model reservation.
+
+    The complete catalog hash belongs to the published semantic source, not
+    to the caller. A new hash of a detached catalog is not a valid successor.
+    This helper has no reservation or execution capability.
+    """
+    from ardrec.analytical_references import decode
+    objects = [decode(raw) for raw in store.analytical_snapshot.references.object_bytes]
+    chars = [x['payload'] for x in objects if x['role']=='characterization'
+             and x['service_scenario_id']==key[0]]
+    need(len(chars)==1, prefix+'_CHARACTERIZATION')
+    char = chars[0]
+    cases = [x for x in char['cases'] if x['derived_case_id']==key[1]]
+    need(len(cases)==1 and cases[0]['catalog_binding']==entry, prefix+'_CATALOG_BINDING')
+    need(char['source_sha256']==source_pin and char['sources']['catalog_sha256']==catalog_pin,
+         prefix+'_CATALOG_SOURCE_PIN')
+
+
 def review_before_reservation(store, *, request, request_pin, binding, binding_pin,
                               plan, plan_pin, stored, stored_pin, protocol, catalog,
                               catalog_pin, expected_head, expected_snapshot, expected_source):
@@ -106,7 +125,6 @@ def review_before_reservation(store, *, request, request_pin, binding, binding_p
     positive authorization path, no reserve, no transition and no executor call.
     """
     from ardrec.coordination import native_analytical_consumers as consumers
-    from ardrec.analytical_references import decode
     need(type(store) is DurableStore, 'NATIVE_STORE_REQUIRED')
     need(store.temporal_status == 'PASS', 'PRE_RESERVATION_TEMPORAL')
     report = consumers.consume(store, expected_head=expected_head,
@@ -121,14 +139,7 @@ def review_before_reservation(store, *, request, request_pin, binding, binding_p
     key = (request['service_scenario_id'], request['derived_case_id'])
     need(key in index, 'PRE_RESERVATION_CATALOG')
     entry = index[key]
-    # Cross-check the catalog row against the exact characterization published
-    # by the independently pinned native semantic source, not a detached seal.
-    objects = [decode(raw) for raw in store.analytical_snapshot.references.object_bytes]
-    chars = [x['payload'] for x in objects if x['role']=='characterization'
-             and x['service_scenario_id']==key[0]]
-    need(len(chars)==1, 'PRE_RESERVATION_CHARACTERIZATION')
-    cases = [x for x in chars[0]['cases'] if x['derived_case_id']==key[1]]
-    need(len(cases)==1 and cases[0]['catalog_binding']==entry, 'PRE_RESERVATION_CATALOG_BINDING')
+    _published_case_binding(store,key,entry,catalog_pin,expected_source,prefix='PRE_RESERVATION')
     need(request['payload']['profile_reference']==entry['profile_reference']
          and request['payload']['parameters_reference']==entry['parameters_reference'],
          'PRE_RESERVATION_CASE_REFERENCES')
@@ -188,6 +199,9 @@ def bind_reserved(store, *, binding, binding_pin, plan, plan_pin, stored, stored
     key = (req['service_scenario_id'], req['derived_case_id'])
     need(key in index, 'CASE_CATALOG')
     b = index[key]
+    _published_case_binding(store,key,b,catalog_pin,expected_source,prefix='RESERVATION')
+    need(req['record_id']==cat['record_id'] and req['execution_id']==cat['execution_id'],
+         'RESERVATION_REQUEST_CONTEXT')
     need(req['decision_index'] == state.confirmed.generation
          and req['payload']['profile_reference'] == b['profile_reference']
          and req['payload']['parameters_reference'] == b['parameters_reference'], 'CASE_CONTEXT')

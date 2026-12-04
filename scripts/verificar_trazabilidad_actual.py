@@ -659,13 +659,17 @@ def verify_al06_reviewed_sources(root):
     require(hashlib.sha256(relative(root, 'docs/AL-06-0036-native-analysis-export.md').read_bytes()).hexdigest() == '971bdc7d095e2b04d15d7493bfdfa92a992a0443d455da37c3051e4e742bcbfa',
             'Fuente AL-06-0036 modificada: ' + 'docs/AL-06-0036-native-analysis-export.md')
 
+    # AL-06-0048: exact binding successors; historical pins retained.
+    al06_0048 = {'src/ardrec/coordination/native_dev_binding.py': '1b8c9bd2393079b6f7cdc36c50358ff684cb00ba8d7a203573554e40862fd977', 'lab/tests/test_al06_dev_binding.py': '3e7c7d65738cde9f4bd01a9193095d554cd7863facf7aa5ca037d1ad2ac2dea6', 'docs/AL-06-0048-native-catalog-continuity.md': '844754510a4df49c5a8a83e830032448685885cfe5e124cccb8702f10ff75647'}
+    require(hashlib.sha256(relative(root, 'docs/AL-06-0048-native-catalog-continuity.md').read_bytes()).hexdigest() == al06_0048['docs/AL-06-0048-native-catalog-continuity.md'],
+            "Fuente AL-06-0048 modificada")
     # AL-06-0047: exact binding successors.
     al06_0047 = {'src/ardrec/coordination/native_dev_binding.py': 'cb46380923ce7933a45fe1cd8106685b50c567244d0cbc9c1e2f4c6963be9c6b', 'lab/tests/test_al06_dev_binding.py': '68bbdc45e9723504a5ae4d4f0f2e8eacb0af8e2d3ac5a40cc78df21b1d2cc759', 'docs/AL-06-0047-native-pre-reservation-review.md': '5ee1a708a385f254db9263be03828137f103e6b878b2792bf674a885290ae5eb'}
     require(hashlib.sha256(relative(root, 'docs/AL-06-0047-native-pre-reservation-review.md').read_bytes()).hexdigest() == al06_0047['docs/AL-06-0047-native-pre-reservation-review.md'],
             "Fuente AL-06-0047 modificada")
     # AL-06-0034: new prospective binding sources only.
     for path, digest in {'src/ardrec/coordination/native_dev_binding.py': '53c460c6081a95d1e38a6912c979cee3b1016d8d59e69dd3f9dc146ef02096b5', 'lab/tests/test_al06_dev_binding.py': 'ff1d3473057de2e911adb11d162031477077fd8258867630d9a600f52779c301', 'docs/AL-06-0034-native-dev-binding.md': '8c50d6eb4ee943f98667ed49588de7980ff0151ecaaab8584be445aad7983342'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0047.get(path, al06_0037.get(path, digest)),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0048.get(path, al06_0047.get(path, al06_0037.get(path, digest))),
                 'Fuente AL-06-0034 modificada: ' + path)
     require(hashlib.sha256(relative(root, 'docs/AL-06-0037-dev-plan-consultation.md').read_bytes()).hexdigest() == al06_0037['docs/AL-06-0037-dev-plan-consultation.md'],
             'Fuente AL-06-0037 modificada: docs/AL-06-0037-dev-plan-consultation.md')

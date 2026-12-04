@@ -134,12 +134,31 @@ class DevBindingTests(unittest.TestCase):
                     changed=deepcopy(bundle['catalog']);changed['bindings'][0]['condition_id']='FOREIGN-COND'
                     with self.assertRaisesRegex(ValueError,'PRE_RESERVATION_CATALOG_BINDING'):
                         b.review_before_reservation(store,**(preargs|{'catalog':changed,'catalog_pin':digest(changed)}))
+                    # A different complete catalog cannot inherit the native source pin.
+                    # Its requested row is unchanged, so row-level comparison alone is insufficient.
+                    detached=deepcopy(bundle['catalog'])
+                    extra_row=deepcopy(detached['bindings'][0]);extra_row['derived_case_id']='SSH-T06-FOREIGN'
+                    detached['bindings'].append(extra_row)
+                    with self.assertRaisesRegex(ValueError,'PRE_RESERVATION_CATALOG_SOURCE_PIN'):
+                        b.review_before_reservation(store,**(preargs|{'catalog':detached,'catalog_pin':digest(detached)}))
                     store.reserve(req,decision_reference='DEC-1')
                     preargs['expected_head']=store.head_sha256;after_state=store.state
                     duplicate=b.review_before_reservation(store,**preargs)
                     self.assertIn('ATTEMPT_ID_ALREADY_USED',duplicate['structural_blockers'])
                     self.assertIn('UNRECONCILED_ATTEMPT',duplicate['structural_blockers'])
                     self.assertFalse(duplicate['dispatch_allowed']);self.assertEqual(store.state,after_state)
+                    # The same exact catalog boundary must hold after a MODEL reservation.
+                    postargs=dict(binding=self.binding,binding_pin=self.bp,plan=self.plan,plan_pin=self.pp,
+                        stored=self.stored,stored_pin=self.sp,protocol='ssh',request_pin=pin,
+                        catalog=bundle['catalog'],catalog_pin=bundle['expected_catalog_sha256'],
+                        expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,
+                        expected_source=source_pin)
+                    sealed_head=store.head_sha256;sealed_state=store.state
+                    with self.assertRaisesRegex(ValueError,'RESERVATION_CATALOG_BINDING'):
+                        b.bind_reserved(store,**(postargs|{'catalog':changed,'catalog_pin':digest(changed)}))
+                    with self.assertRaisesRegex(ValueError,'RESERVATION_CATALOG_SOURCE_PIN'):
+                        b.bind_reserved(store,**(postargs|{'catalog':detached,'catalog_pin':digest(detached)}))
+                    self.assertEqual(store.head_sha256,sealed_head);self.assertEqual(store.state,sealed_state)
                     reserve=b.bind_reserved(store,binding=self.binding,binding_pin=self.bp,plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,protocol='ssh',request_pin=pin,catalog=bundle['catalog'],catalog_pin=bundle['expected_catalog_sha256'],expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,expected_source=source_pin)
                     self.assertFalse(reserve['dispatch_allowed']);self.assertTrue(reserve['native_reservation_observed'])
                     result=deepcopy(FIXTURES['result_completed']);result.update(service_scenario_id=sid,derived_case_id=cid,attempt_id=req['attempt_id'])
