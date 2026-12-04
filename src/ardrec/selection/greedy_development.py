@@ -64,6 +64,67 @@ def rational(value: Any) -> Fraction:
     return p
 
 
+def _rank_key(priority, precedence, service, case):
+    return (-priority, precedence, service, case)
+
+
+def select_projected(candidates, session_sha256):
+    """A4 model projection with explicit PA, case state and execution ceiling.
+
+    Inputs are declared model facts, not verified native state or authority.
+    Never reserves attempts, dispatches, closes services or publishes A9.
+    """
+    need(type(candidates) is list and len(candidates) <= 64, 'candidates_invalid')
+    need(type(session_sha256) is str and re.fullmatch(r'[a-f0-9]{64}', session_sha256) is not None,
+         'session_binding_invalid')
+    expected = {'service','case','priority','precedence','service_state','case_state',
+                'guard','executions','limit'}
+    phases = ('PREPARADO','PENDIENTE','ACTIVO','VALIDACION','ACTUALIZADO','PAUSADO','CERRADO','DETENIDO')
+    seen = set()
+    rows = []
+    eligible = []
+    for item in candidates:
+        need(type(item) is dict and set(item) == expected, 'candidate_schema')
+        sid, cid = item['service'], item['case']
+        need(type(sid) is str and IDENT.fullmatch(sid) is not None and
+             type(cid) is str and IDENT.fullmatch(cid) is not None, 'candidate_id')
+        need((sid,cid) not in seen, 'duplicate_candidate')
+        seen.add((sid,cid))
+        need(type(item['service_state']) is str and item['service_state'] in phases, 'phase_invalid')
+        need(type(item['case_state']) is str and item['case_state'] in ('PENDIENTE','BLOQUEADO'), 'case_state_invalid')
+        guard = item['guard']
+        need(type(guard) is bool or (type(guard) is str and guard == 'ND'), 'guard_invalid')
+        need(valid_precedence(item['precedence']), 'precedence_invalid')
+        executions, limit = item['executions'], item['limit']
+        need(type(executions) is int and type(limit) is int and 0 <= executions <= limit <= 2**63-1,
+             'execution_ceiling_invalid')
+        priority = rational(item['priority'])
+        blockers = []
+        if item['service_state'] != 'PENDIENTE': blockers.append('STATE_NOT_PENDING')
+        if item['case_state'] != 'PENDIENTE': blockers.append('CASE_NOT_PENDING')
+        if guard is not True: blockers.append('GUARD_NOT_TRUE')
+        if executions >= limit: blockers.append('CASE_CEILING_REACHED')
+        row = {**item, 'eligible': not blockers, 'blockers': blockers}
+        rows.append(row)
+        if not blockers:
+            eligible.append((_rank_key(priority,item['precedence'],sid,cid),row))
+    rows.sort(key=lambda x:(x['service'],x['case']))
+    eligible.sort(key=lambda pair:pair[0])
+    selected = None if not eligible else {k:eligible[0][1][k] for k in ('service','case','priority','precedence')}
+    report = {'schema':'ardrec-al06-a4-projected-selection-v1', 'source_kind':SOURCE,
+              'session_sha256':session_sha256, 'candidates':rows, 'eligible_count':len(eligible),
+              'selected':selected, 'selection_is_operational':False, 'operational_dispatch':False,
+              'published_generation':None, 'p8_operational':'NO-GO'}
+    report['sha256'] = sha(canon(report))
+    return report
+
+
+def verify_projected_selection(report, candidates, session_sha256):
+    need(type(report) is dict, 'report_invalid')
+    need(canon(report) == canon(select_projected(candidates, session_sha256)), 'report_not_reproducible')
+    return True
+
+
 def _select_development(candidates: list[dict[str, Any]],
                        session_sha256: str, *, weights: tuple[str, str, str] =
                        ('1/3', '1/3', '1/3'),
@@ -109,7 +170,7 @@ def _select_development(candidates: list[dict[str, Any]],
                'blocker':reason}
         rows.append(row)
         if reason is None:
-            eligible.append(((-priority, item['precedence'], sid, cid), row))
+            eligible.append((_rank_key(priority, item['precedence'], sid, cid), row))
     rows.sort(key=lambda x:(x['service_id'],x['case_id']))
     eligible.sort(key=lambda pair: pair[0])
     winner = eligible[0][1] if eligible else None
