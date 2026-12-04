@@ -225,6 +225,13 @@ AL07_RUST_TRANSPORT_BASE_SHA256 = '2b88aa3dfbc692557a9f712d3efab9171996f8023674f
 
 
 def reviewed_source_digest(path, historical_digest):
+    # AL-06-0068-R1: exact reviewed successors; preserve the R26 historical registry.
+    if path == 'src/ardrec/reconciliation.py':
+        require(historical_digest == '96fdbc0fdba60dbab9c3089444f2e3e119aa93a561562839aa7ee13583a9bcf0', "Huella historica AL-06-0068 alterada: " + path)
+        return '286ded614c23d2e137a42e3dab2914d16096770901e53a5dd1bdbe35b0327b8c'
+    if path == 'tests/unit/test_reconciliation.py':
+        require(historical_digest == 'feafacbaa0bd9a2647fbbf7845cb5e3b25174289acebacefb8b972671de61ca2', "Huella historica AL-06-0068 alterada: " + path)
+        return 'b91abee9232243b5e4af4824d1f94119b0438b4148870654ad87f779c23efb2c'
     if path == 'crates/ardrec-executor/src/reconciliation_transport.rs':
         require(historical_digest == AL07_RUST_TRANSPORT_BASE_SHA256, 'Huella historica Rust AL-07 alterada')
         return AL07_SOURCE_SHA256[path]
@@ -608,6 +615,10 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0068: A10 durable budget advance.
+    for path, digest in {'src/ardrec/reconciliation.py': '286ded614c23d2e137a42e3dab2914d16096770901e53a5dd1bdbe35b0327b8c', 'tests/unit/test_reconciliation.py': 'b91abee9232243b5e4af4824d1f94119b0438b4148870654ad87f779c23efb2c', 'docs/AL-06-0068-a10-budget-advance.md': '884c84237fa3a8ab141083dc3ed71e5db8ca45d1f36ca68682ed36c25c3ef29a'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0068 modificada: " + path)
     # AL-06-0062: exact bound native support rejection.
     for path, digest in {'src/ardrec/evidence/native_support_integrity.py': 'ee5e359850d98e3061c48a899cfe493ed990139f12729559b8e175b978c1cbaf', 'lab/tests/test_r361_native_support_integrity.py': '418072eac3ad49523b4edcee7ea1e271b7afce598f1faa13af4ec982243442ec', 'docs/AL-06-0062-native-support-rejection.md': '3c7fa906373d0bfe09c217644f5ef9dffcc20218bf5d3f7f98ae630e65a05d37'}.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,

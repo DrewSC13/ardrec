@@ -15,7 +15,7 @@ from ardrec.messages import MessageError, decode_message, encode_message
 from ardrec.persistence import DurableStore, StorageError
 from ardrec.reconciliation import (
     QUERY, REPLY, ReconciliationError, begin_query, complete_query,
-    fail_query, inspect_recovery,
+    fail_query, inspect_recovery, advance_invocation_recovery,
 )
 from ardrec.state import InvocationPhase, StateError, Transition
 from test_persistence import FIXTURES, INITIAL, context, prepare, reopen, reserve
@@ -129,11 +129,35 @@ class ReconciliationTests(unittest.TestCase):
     def test_budget_survives_restarts_and_cannot_increase(self):
         for number in (1, 2):
             raw = query(self.store, number, limit=2)
+            pin = self.store.head_sha256
+            self.assertEqual(advance_invocation_recovery(self.store).action, "QUERY_INCOMPLETE")
+            self.assertEqual(self.store.head_sha256, pin)
             fail_query(self.store, raw, failure="CONNECTION_LOST")
             self.recover()
+            if number == 1:
+                pin = self.store.head_sha256
+                self.assertEqual(advance_invocation_recovery(self.store).action, "QUERY_REQUIRED")
+                self.assertEqual(self.store.head_sha256, pin)
         self.assertEqual(inspect_recovery(self.store).action, "BUDGET_EXHAUSTED")
         self.unchanged_on_error(lambda: query(self.store, 3, limit=3))
         self.assertEqual(self.store.state.pending_attempts, ("ATT-1",))
+        before = self.store.state
+        history = self.store.reconciliation_history
+        pin = self.store.head_sha256
+        ended = advance_invocation_recovery(self.store)
+        self.assertEqual(ended.action, "INVOCATION_ENDED")
+        self.assertEqual(self.store.state.invocation, InvocationPhase.DETENIDA)
+        self.assertEqual(self.store.state.invocation_reason_reference, "A10-BUDGET-" + pin)
+        self.assertEqual(self.store.state.confirmed, before.confirmed)
+        self.assertEqual(self.store.state.services, before.services)
+        self.assertEqual(self.store.state.attempts, before.attempts)
+        self.assertEqual(self.store.reconciliation_history, history)
+        self.assertFalse(ended.new_execution_authorized)
+        self.assertNotEqual(self.store.head_sha256, pin)
+        pin = self.store.head_sha256
+        self.recover()
+        self.assertEqual(advance_invocation_recovery(self.store), ended)
+        self.assertEqual(self.store.head_sha256, pin)
 
     def test_limit_change_before_exhaustion_rejected(self):
         raw = query(self.store, limit=3)
@@ -146,9 +170,13 @@ class ReconciliationTests(unittest.TestCase):
         self.unchanged_on_error(lambda: begin_query(self.store, message_id="Q", created_at="2000-01-01T00:00:00Z"))
 
     def test_complete_result_is_atomic_and_not_incorporated(self):
-        raw = query(self.store)
+        raw = query(self.store, limit=1)
         decision = self.complete(raw)
         self.assertEqual(decision.action, "READY_FOR_VALIDATION")
+        pin = self.store.head_sha256
+        self.assertEqual(advance_invocation_recovery(self.store), decision)
+        self.assertEqual(self.store.head_sha256, pin)
+        self.assertEqual(self.store.state.invocation, InvocationPhase.EN_CURSO)
         self.assertEqual(decision.result, encode_message(FIXTURES["result_completed"]))
         self.recover()
         self.assertEqual(inspect_recovery(self.store), decision)
