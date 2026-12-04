@@ -218,6 +218,45 @@ def inspect_recovery(store):
     return RecoveryDecision(action, aid, len(entries), limit, opened, result)
 
 
+def advance_invocation_recovery(store):
+    """A10: apply the durable exhaustion decision, never dispatch a tool.
+
+    Inspection stays read-only. This operation is safe to invoke on entry or
+    re-entry to A10 after a query reply, including after an interrupted finish.
+    It accepts no caller-provided terminal state, budget, or technical fact.
+    """
+    from ardrec.persistence import DurableStore
+    _need(type(store) is DurableStore, "a10_store_required")
+    decision = inspect_recovery(store)
+    if decision.action != "BUDGET_EXHAUSTED":
+        return decision
+    before = store.state
+    history = store.reconciliation_history
+    _need(before.invocation is InvocationPhase.EN_CURSO and
+          before.authority is Truth.VERDADERO and store.temporal_status == "PASS",
+          "a10_exhaustion_context")
+    _need(before.pending_attempts == (decision.attempt_id,) and
+          decision.query_limit is not None and
+          decision.queries_used == decision.query_limit and
+          decision.open_query is None and
+          not decision.new_execution_authorized, "a10_exhaustion_facts")
+    # The old HEAD binds the reason to the complete verified journal prefix.
+    # finish uses the existing durable transaction, without publishing A9.
+    reason = "A10-BUDGET-" + store.head_sha256
+    store.finish(InvocationPhase.DETENIDA, reason)
+    after = store.state
+    ended = inspect_recovery(store)
+    _need(after.confirmed == before.confirmed and after.services == before.services and
+          after.attempts == before.attempts and store.reconciliation_history == history and
+          after.invocation is InvocationPhase.DETENIDA and
+          after.invocation_reason_reference == reason and
+          ended.action == "INVOCATION_ENDED" and ended.attempt_id == decision.attempt_id and
+          ended.queries_used == decision.queries_used and ended.query_limit == decision.query_limit and
+          ended.result == decision.result and ended.open_query is None and
+          not ended.new_execution_authorized, "a10_finish_invariant")
+    return ended
+
+
 def begin_query(store, *, message_id, created_at, limit=3):
     """Consumir un turno durable antes de devolver una consulta lista para transporte."""
     decision = inspect_recovery(store)

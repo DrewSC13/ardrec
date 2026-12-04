@@ -225,6 +225,13 @@ AL07_RUST_TRANSPORT_BASE_SHA256 = '2b88aa3dfbc692557a9f712d3efab9171996f8023674f
 
 
 def reviewed_source_digest(path, historical_digest):
+    # AL-06-0068-R1: exact reviewed successors; preserve the R26 historical registry.
+    if path == 'src/ardrec/reconciliation.py':
+        require(historical_digest == '96fdbc0fdba60dbab9c3089444f2e3e119aa93a561562839aa7ee13583a9bcf0', "Huella historica AL-06-0068 alterada: " + path)
+        return '286ded614c23d2e137a42e3dab2914d16096770901e53a5dd1bdbe35b0327b8c'
+    if path == 'tests/unit/test_reconciliation.py':
+        require(historical_digest == 'feafacbaa0bd9a2647fbbf7845cb5e3b25174289acebacefb8b972671de61ca2', "Huella historica AL-06-0068 alterada: " + path)
+        return 'b91abee9232243b5e4af4824d1f94119b0438b4148870654ad87f779c23efb2c'
     if path == 'crates/ardrec-executor/src/reconciliation_transport.rs':
         require(historical_digest == AL07_RUST_TRANSPORT_BASE_SHA256, 'Huella historica Rust AL-07 alterada')
         return AL07_SOURCE_SHA256[path]
@@ -608,6 +615,26 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0072: bounded dimension batch and downstream view.
+    al06_0072_previous = {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac'}
+    al06_0072_current = {'src/ardrec/coordination/native_admission.py': '79e9367c0f4fc43b7a93d7b51b426ae1ad5bf3db4e5ecc1af9786d4886b0a029', 'lab/tests/test_al06_read_lifecycle.py': '53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e'}
+    for path, digest in {'src/ardrec/coordination/native_admission.py': '79e9367c0f4fc43b7a93d7b51b426ae1ad5bf3db4e5ecc1af9786d4886b0a029', 'lab/tests/test_al06_read_lifecycle.py': '53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e', 'docs/AL-06-0072-dimension-batch-analytical-continuity.md': 'a20f7a57af819257f7d355d63ef0f9b3c677c61a88af088020258759234321ca'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0072 modificada: " + path)
+    # AL-06-0071: exact source-bound proposed dimension review.
+    for path, digest in {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac', 'docs/AL-06-0071-source-bound-dimension-review.md': 'd0f1057974c11ebdba05366c8a3f4e53c84550b72872c43667fa7939a1e876d7'}.items():
+        if path in al06_0072_current:
+            require(digest == al06_0072_previous[path], 'Huella historica AL-06-0072 alterada: ' + path)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0072_current.get(path, digest),
+                "Fuente AL-06-0071 modificada: " + path)
+    # AL-06-0069: supervisor integration.
+    for path, digest in {'src/ardrec/supervised_reconciliation.py': '824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007', 'lab/tests/test_al07_supervised_reconciliation.py': '6e4d5806dcea39ce3b696e93aeaec7c9a191d1644b9ddbe79b0742f9cfbb20ec', 'docs/AL-06-0069-a10-supervisor-integration.md': '18458ad750377d1476a841bc4d13909ea40d38e95f171b77ccf00c1f1105b1fd'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0069 modificada: " + path)
+    # AL-06-0068: A10 durable budget advance.
+    for path, digest in {'src/ardrec/reconciliation.py': '286ded614c23d2e137a42e3dab2914d16096770901e53a5dd1bdbe35b0327b8c', 'tests/unit/test_reconciliation.py': 'b91abee9232243b5e4af4824d1f94119b0438b4148870654ad87f779c23efb2c', 'docs/AL-06-0068-a10-budget-advance.md': '884c84237fa3a8ab141083dc3ed71e5db8ca45d1f36ca68682ed36c25c3ef29a'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0068 modificada: " + path)
     # AL-06-0062: exact bound native support rejection.
     for path, digest in {'src/ardrec/evidence/native_support_integrity.py': 'ee5e359850d98e3061c48a899cfe493ed990139f12729559b8e175b978c1cbaf', 'lab/tests/test_r361_native_support_integrity.py': '418072eac3ad49523b4edcee7ea1e271b7afce598f1faa13af4ec982243442ec', 'docs/AL-06-0062-native-support-rejection.md': '3c7fa906373d0bfe09c217644f5ef9dffcc20218bf5d3f7f98ae630e65a05d37'}.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
@@ -639,9 +666,16 @@ def verify_al06_reviewed_sources(root):
         digest = AL06_0030_CURRENT_SHA256.get(path, historical)
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 'Fuente AL-06 modificada: ' + path)
+    # AL-06-0071: retain exact AL-06-0030 historical pins.
+    al06_0071_historical = {'src/ardrec/coordination/native_admission.py': '8ff950ff4bb29af1545835589a0fe57498cefca4c86836d23c487721689dd87b', 'lab/tests/test_al06_read_lifecycle.py': '98730f5a419b9e429003b47b4628430523904d279d076bfd50dc824f4b4071d9'}
+    al06_0071_current = {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac'}
     for path, digest in AL06_0030_CURRENT_SHA256.items():
+        if path in al06_0071_current:
+            require(path not in AL06_SOURCE_SHA256 and digest == al06_0071_historical[path], 'Huella historica AL-06-0071 alterada: ' + path)
         if path not in AL06_SOURCE_SHA256:
-            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+            if path in al06_0072_current:
+                require(al06_0071_current[path] == al06_0072_previous[path], 'Huella historica AL-06-0072 alterada: ' + path)
+            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0072_current.get(path, al06_0071_current.get(path, digest)),
                     'Fuente AL-06-0030 modificada: ' + path)
 
     # AL-06-0038: Rust-to-A10 vertical regression pins.
@@ -788,8 +822,13 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 "Fuente E3.7 modificada: " + path)
     verify_al06_reviewed_sources(root)
+    # AL-06-0069: exact successors, retain AL07 historical source map.
+    al06_0069_historical = {'src/ardrec/supervised_reconciliation.py': 'ae103a86dd654b1081cc6e8b9d436d49b6ca6226a905cdd87574d89f44dcadc4', 'lab/tests/test_al07_supervised_reconciliation.py': '10200f21880fabf6ab22ca44434cb78aac68667e3cfdcf55c469289d7df5edb6'}
+    al06_0069_current = {'src/ardrec/supervised_reconciliation.py': '824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007', 'lab/tests/test_al07_supervised_reconciliation.py': '6e4d5806dcea39ce3b696e93aeaec7c9a191d1644b9ddbe79b0742f9cfbb20ec'}
     for path, digest in AL07_SOURCE_SHA256.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        if path in al06_0069_current:
+            require(digest == al06_0069_historical[path], "Huella historica AL-07 alterada: " + path)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0069_current.get(path, digest),
                 "Fuente AL-07 modificada: " + path)
     for path, digest in AL04_SOURCE_SHA256.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,

@@ -21,7 +21,7 @@ from ardrec.live_peer import (LivePeerGuard, SCHEMA, canonical, digest, measure_
                               _exe_hash, pin)
 from ardrec.peer_identity import PeerIdentity, authenticate_peer
 from ardrec.messages import decode_message
-from ardrec.reconciliation import inspect_recovery
+from ardrec.reconciliation import inspect_recovery, advance_invocation_recovery
 from ardrec.reconciliation_transport import exchange_verified_query
 
 
@@ -100,6 +100,11 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
     need(os.getuid() == os.geteuid() and os.getgid() == os.getegid(), 'single_user')
     need(store.head_sha256 == expected_head, 'head')
     current = inspect_recovery(store)
+    if current.action == 'BUDGET_EXHAUSTED':
+        # Local durable termination: no peer, path, worker or external fact needed.
+        ended = advance_invocation_recovery(store)
+        need(ended.action == 'INVOCATION_ENDED', 'a10_termination')
+        return SupervisedResult(ended, False, timing_status='NOT_STARTED_A10_TERMINATED')
     need(current.action == 'QUERY_INCOMPLETE' and current.open_query is not None, 'query_required')
     query = current.open_query
     q = decode_message(query)
@@ -213,6 +218,11 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
                     except (OSError, ValueError, TypeError, RecursionError):
                         # The durable decision already exists. Retention failure is separate.
                         archive_status = 'RETENTION_FAILED'
+                # The clock archive binds the reply HEAD, not the later A10 finish.
+                # A crash between the reply and finish is handled on re-entry.
+                if decision.action == 'BUDGET_EXHAUSTED':
+                    decision = advance_invocation_recovery(store)
+                    need(decision.action == 'INVOCATION_ENDED', 'a10_termination')
                 return SupervisedResult(decision, exit_ok, measurement, status, raw_receipt,
                                         archive_ref, archive_status)
     finally:
