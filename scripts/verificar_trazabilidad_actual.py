@@ -608,6 +608,10 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0054: exact reviewed numeric observability successor.
+    for path, digest in {'src/ardrec/experiments/parameter_sensitivity.py': 'fa6f42a2e0111151902dcc066d69286e73a373a6327f379fd928eeb960b9b50c', 'src/ardrec/stopping/ordinary_closure.py': '0723c676d23c5206becf0652ea5a41d513afd7ce74e4f270f6d08f9de7cde486', 'lab/tests/test_r187_parameter_sensitivity.py': 'cd867030cbd342a08681db43b8a390f6b466aa0191bdd14a49509443e4857aad', 'lab/tests/test_r277_ordinary_closure.py': 'afc4590895633ce3d5677631e5a67989ab4d000ff0c0fb9daaff778d6b0644a9', 'docs/AL-06-0054-exact-observability.md': 'bf3e93923399ac6f701738534a2524ae781842357f0c4f9e4ae3a054a020dc6e'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0054 modificada: " + path)
     # AL-06-0053: exact reviewed A1 empty-table successor.
     for path, digest in {'src/ardrec/rules/kernel.py': 'faf5504c1487a3fd3189ac5136240add5763ee83d3f49ebf6d11c3940671ad64', 'lab/tests/test_p14_r61_a1_decision_contract.py': '13dca48a3907b7fa290cdd67ac184bf9b1629dccb4c88f9fd23a7e48779c1f0f', 'docs/AL-06-0053-empty-decision-table.md': '4cfc21200104e5a1adf384de06dc1cbc7208d4f83c525cef3a339343096db438'}.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,

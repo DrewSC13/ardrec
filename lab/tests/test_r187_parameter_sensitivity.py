@@ -41,6 +41,22 @@ class R187Tests(unittest.TestCase):
             F(3, 8),
         )
 
+        import json
+        from pathlib import Path
+        catalog = json.loads((Path(__file__).resolve().parents[2] / 'tests/fixtures/model-reference-v1.json').read_bytes())
+        beta = tuple(str(F(x['numerator'], x['denominator'])) for x in catalog['numeric_profile']['beta'])
+        def rat(value):
+            self.assertIs(type(value), F)
+            return {'numerator': value.numerator, 'denominator': value.denominator}
+        cases = [c for c in catalog['cases'] if c['id'] in {'REF-N07','REF-N08','REF-N09'}]
+        self.assertEqual(len(cases), 3)
+        for case in cases:
+            with self.subTest(ref=case['id']):
+                dims = tuple(case['input'][k] for k in ('a','p','q','f'))
+                result = m.contribution_components(dims, beta[:2], beta[2:])
+                self.assertEqual({k: rat(v) for k, v in result.items()}, case['expected'])
+                self.assertEqual(m.contribution(dims, beta[:2], beta[2:]), result['e'])
+
     def test_baseline_exact(self):
 
         row = m.evaluate(
