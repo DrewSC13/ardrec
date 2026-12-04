@@ -30,6 +30,40 @@ class GreedyTests(unittest.TestCase):
         self.assertEqual(view['maximum_priority_ties'],2)
         self.assertEqual(view['eligible_count'],2)
         self.assertTrue(verify_selection(view,sample()))
+        import json
+        from ardrec.selection.greedy_development import select_projected, verify_projected_selection
+        corpus = json.loads((Path(__file__).resolve().parents[2]/'tests/fixtures/model-reference-v1.json').read_bytes())
+        cases = [c for c in corpus['cases'] if c['group']=='selection']
+        self.assertEqual(len(cases),7)
+        for case in cases:
+            with self.subTest(ref=case['id']):
+                rows = [dict(zip(corpus['candidate_columns'],raw,strict=True)) for raw in case['input']['candidates']]
+                for row in rows:
+                    p=row['priority'];row['priority']=str(Fraction(p['numerator'],p['denominator']))
+                report=select_projected(rows,SID)
+                selected=report['selected']
+                actual={'kind':'NO_SELECTION'} if selected is None else {'kind':'SELECTED','service':selected['service'],'case':selected['case']}
+                self.assertEqual(actual,case['expected'])
+                self.assertEqual(report,select_projected(list(reversed(rows)),SID))
+                self.assertTrue(verify_projected_selection(report,rows,SID))
+                self.assertFalse(report['selection_is_operational'])
+                self.assertFalse(report['operational_dispatch'])
+                self.assertIsNone(report['published_generation'])
+                self.assertEqual(report['p8_operational'],'NO-GO')
+                if case['id']=='REF-S05':
+                    blockers={x['service']:x['blockers'] for x in report['candidates']}
+                    self.assertEqual(blockers,{'S01':['GUARD_NOT_TRUE'],'S02':['GUARD_NOT_TRUE'], 'S03':['CASE_CEILING_REACHED'],'S04':['STATE_NOT_PENDING'],'S05':[]})
+                if case['id']=='REF-S07':
+                    self.assertIn('CASE_NOT_PENDING',report['candidates'][0]['blockers'])
+        row={'service':'S01','case':'C01','priority':'1/2','precedence':1,'service_state':'PENDIENTE','case_state':'PENDIENTE','guard':True,'executions':0,'limit':1}
+        for changes in ({'guard':1},{'executions':True},{'limit':-1},{'case_state':'UNKNOWN'},{'priority':'2/4'},{'precedence':0}):
+            with self.subTest(invalid=changes), self.assertRaises(SelectionError):
+                select_projected([{**row,**changes}],SID)
+        with self.assertRaisesRegex(SelectionError,'duplicate_candidate'):
+            select_projected([row,row],SID)
+        report=select_projected([row],SID);report['operational_dispatch']=True
+        with self.assertRaisesRegex(SelectionError,'report_not_reproducible'):
+            verify_projected_selection(report,[row],SID)
     def test_permutation_stable(self):
         self.assertEqual(select_development(sample(),SID),
                          select_development(list(reversed(sample())),SID))

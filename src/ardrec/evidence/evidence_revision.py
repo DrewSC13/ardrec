@@ -263,6 +263,67 @@ def semantic_key(row):
     })
 
 
+def accumulated_max(values):
+    """Shared exact accumulation of already determined contributions."""
+    values = tuple(values)
+    need(all(type(v) is Fraction and 0 <= v <= 1 for v in values),
+         "PROJECTED_CONTRIBUTION_INVALID")
+    return max((Fraction(0), *values))
+
+
+def project_admitted_units(units, *, withdrawal_authorized=False):
+    """Synthetic projection of declared admissions; never authenticates them.
+
+    History includes withdrawn units. Identical support references are set
+    members, not independent conditions or extra contributions.
+    """
+    need(type(units) is list and len(units) <= 128 and
+         type(withdrawal_authorized) is bool, "PROJECTED_SOURCE_INVALID")
+    history = []
+    seen = set()
+    required = {"key", "admitted", "current", "e"}
+    for raw in units:
+        need(type(raw) is dict and required <= set(raw) <= required | {"supports", "classification"},
+             "PROJECTED_UNIT_SCHEMA")
+        row = deepcopy(raw)
+        identifier(row["key"])
+        need(row["key"] not in seen, "PROJECTED_DUPLICATE_CONDITION")
+        seen.add(row["key"])
+        need(row["admitted"] is True and type(row["current"]) is bool,
+             "PROJECTED_ADMISSION_REQUIRED")
+        need(row["current"] or withdrawal_authorized, "PROJECTED_WITHDRAWAL_UNDECLARED")
+        value = rational(row["e"])
+        if "classification" in row:
+            need(type(row["classification"]) is str and row["classification"] in VALID,
+                 "PROJECTED_CLASSIFICATION_INVALID")
+            need((value == 0) == (row["classification"] == "NEGATIVO_VALIDO"),
+                 "PROJECTED_CLASSIFICATION_CONTRADICTION")
+        supports = row.get("supports", [])
+        need(type(supports) is list and len(supports) <= 128, "PROJECTED_SUPPORTS_INVALID")
+        for ref in supports:
+            identifier(ref)
+        row["supports"] = sorted(set(supports))
+        history.append(row)
+    history.sort(key=lambda row: row["key"])
+    active = [row for row in history if row["current"]]
+    report = {"schema": "ardrec-al06-admitted-unit-model-v1", "scope": SCOPE,
+              "history": history, "active_units": active,
+              "accumulated_evidence": str(accumulated_max(rational(row["e"]) for row in active)),
+              "projection_sha256": digest(active), "condition_count": len(active),
+              "historical_units_preserved": len(history),
+              "withdrawal_declared": withdrawal_authorized,
+              "technical_truth_accredited": False, "operational_authority": False,
+              "confirmed_rf": None, "published_generation": None, "p8": "NO-GO"}
+    report["sha256"] = digest(report)
+    return report
+
+
+def verify_admitted_projection(report, units, *, withdrawal_authorized=False):
+    need(canonical(report) == canonical(project_admitted_units(units, withdrawal_authorized=withdrawal_authorized)),
+         "PROJECTED_REPLAY_MISMATCH")
+    return True
+
+
 def evaluate(source):
 
     need(
@@ -460,10 +521,7 @@ def evaluate(source):
         for row in active
     ]
 
-    known_max = max([
-        Fraction(0),
-        *selected_contributions,
-    ])
+    known_max = accumulated_max(selected_contributions)
 
     substituted = {}
 
