@@ -608,6 +608,10 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0053: exact reviewed A1 empty-table successor.
+    for path, digest in {'src/ardrec/rules/kernel.py': 'faf5504c1487a3fd3189ac5136240add5763ee83d3f49ebf6d11c3940671ad64', 'lab/tests/test_p14_r61_a1_decision_contract.py': '13dca48a3907b7fa290cdd67ac184bf9b1629dccb4c88f9fd23a7e48779c1f0f', 'docs/AL-06-0053-empty-decision-table.md': '4cfc21200104e5a1adf384de06dc1cbc7208d4f83c525cef3a339343096db438'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0053 modificada: " + path)
     # A reviewed revision must be exact, not an exemption from hash checking.
     require(set(AL06_SOURCE_SHA256) & set(AL06_0030_CURRENT_SHA256)
             == set(AL06_0030_HISTORICAL_SHA256),

@@ -253,7 +253,8 @@ def decide(rows: list[dict], schema: dict[str, str], env: dict[str, Any]) -> Dec
     decisiones ni ejecuta acciones; `authorized` exige verdad acreditada.
     """
     _schema(schema)
-    if type(rows) is not list or not 1 <= len(rows) <= MAX_RULES:
+    # REF-R07: una tabla vacia valida no aporta determinacion.
+    if type(rows) is not list or len(rows) > MAX_RULES:
         raise A1Error("tabla_invalida")
     compiled: list[tuple[str, Node, str | None]] = []
     seen: set[str] = set()
