@@ -615,6 +615,10 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0071: exact source-bound proposed dimension review.
+    for path, digest in {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac', 'docs/AL-06-0071-source-bound-dimension-review.md': 'd0f1057974c11ebdba05366c8a3f4e53c84550b72872c43667fa7939a1e876d7'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0071 modificada: " + path)
     # AL-06-0069: supervisor integration.
     for path, digest in {'src/ardrec/supervised_reconciliation.py': '824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007', 'lab/tests/test_al07_supervised_reconciliation.py': '6e4d5806dcea39ce3b696e93aeaec7c9a191d1644b9ddbe79b0742f9cfbb20ec', 'docs/AL-06-0069-a10-supervisor-integration.md': '18458ad750377d1476a841bc4d13909ea40d38e95f171b77ccf00c1f1105b1fd'}.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
@@ -654,9 +658,14 @@ def verify_al06_reviewed_sources(root):
         digest = AL06_0030_CURRENT_SHA256.get(path, historical)
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 'Fuente AL-06 modificada: ' + path)
+    # AL-06-0071: retain exact AL-06-0030 historical pins.
+    al06_0071_historical = {'src/ardrec/coordination/native_admission.py': '8ff950ff4bb29af1545835589a0fe57498cefca4c86836d23c487721689dd87b', 'lab/tests/test_al06_read_lifecycle.py': '98730f5a419b9e429003b47b4628430523904d279d076bfd50dc824f4b4071d9'}
+    al06_0071_current = {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac'}
     for path, digest in AL06_0030_CURRENT_SHA256.items():
+        if path in al06_0071_current:
+            require(path not in AL06_SOURCE_SHA256 and digest == al06_0071_historical[path], 'Huella historica AL-06-0071 alterada: ' + path)
         if path not in AL06_SOURCE_SHA256:
-            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0071_current.get(path, digest),
                     'Fuente AL-06-0030 modificada: ' + path)
 
     # AL-06-0038: Rust-to-A10 vertical regression pins.

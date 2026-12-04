@@ -124,6 +124,33 @@ class ReadLifecycleTests(unittest.TestCase):
     def test_ssh(self):
         f,n,kw=self.prepare(); c=self.check_flow(f,n,kw,'NO_ADMITIDO')
         self.assertEqual(c['receipts'][0]['read_sufficiency']['content_sufficiency'],'CORROBORATED_DOCUMENTARY_CONTENT')
+        self.check_dimensions(f, kw)
+
+    def check_dimensions(self, f, kw):
+        before=f.tree(); life=lifecycle.build(f.path,**kw)
+        args=dict(lifecycle_kwargs=kw,expected_lifecycle_sha256=life['sha256'])
+        report=admission.build(f.path,**args)
+        unit=next(u for u in report['services'] if u['service_scenario_id']=='S01')
+        condition=unit['conditions'][0]; receipt=condition['receipts'][0]
+        params=dict(**args,expected_admission_sha256=report['sha256'],service_scenario_id='S01',
+                    condition_id=condition['condition_id'],attempt_id=receipt['attempt_id'],
+                    expected_revision_sha256=receipt['revision_sha256'],proposed_classification='POSITIVO_VALIDO')
+        for dims in ([4,4,0,4],[4,4,4,0],[4,4,0,0],[4,4,1,1]):
+            with self.subTest(dimensions=dims):
+                denied=admission.review_dimensions(f.path,**params,proposed_dimensions=dims)
+                self.assertFalse(denied['admitted']);self.assertIsNone(denied['confirmed_contribution'])
+                self.assertIsNone(denied['confirmed_rf']);self.assertEqual(denied['technical_classification'],'ND')
+                self.assertEqual(denied['reason'],'EVIDENCE_SUPPORT_INSUFFICIENT' if 0 in dims[2:] else condition['reason'])
+                self.assertEqual(denied['receipt_sha256'],digest(receipt))
+                self.assertEqual(denied,admission.review_dimensions(f.path,**params,proposed_dimensions=dims))
+        for dims in ([4,4,True,4],[4,4,5,4],[4,4,0],None):
+            with self.assertRaisesRegex(ValueError,'EVIDENCE_DIMENSIONS_INVALID'):
+                admission.review_dimensions(f.path,**params,proposed_dimensions=dims)
+        with self.assertRaisesRegex(ValueError,'AL06_DIMENSION_RECEIPT_BINDING'):
+            admission.review_dimensions(f.path,**(params|{'expected_revision_sha256':'0'*64}),proposed_dimensions=[4,4,0,4])
+        with self.assertRaisesRegex(ValueError,'AL06_DIMENSION_ADMISSION_PIN'):
+            admission.review_dimensions(f.path,**(params|{'expected_admission_sha256':'0'*64}),proposed_dimensions=[4,4,0,4])
+        self.assertEqual(before,f.tree())
     def test_ftp(self):
         f,n,kw=self.prepare('FTP-T06'); c=self.check_flow(f,n,kw,'NO_ADMITIDO')
         self.assertEqual(c['receipts'][0]['read_sufficiency']['transfer_record_comparison'],'CONSISTENT')
@@ -132,6 +159,7 @@ class ReadLifecycleTests(unittest.TestCase):
     def test_reconciled(self):
         f,n,kw=self.prepare(reconciled=True); c=self.check_flow(f,n,kw,'NO_ADMITIDO')
         self.assertIsNotNone(c['receipts'][0]['reconciled_result_sha256'])
+        self.check_dimensions(f, kw)
     def test_contradictory(self):
         f,n,kw=self.prepare(bad=True); self.check_flow(f,n,kw,'INCONCLUSO')
     def test_missing(self):

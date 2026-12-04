@@ -153,6 +153,67 @@ def verify(report, expected_report_sha256, store_path, **kwargs):
     return True
 
 
+def review_dimensions(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
+                      expected_admission_sha256, service_scenario_id, condition_id,
+                      attempt_id, expected_revision_sha256, proposed_dimensions,
+                      proposed_classification):
+    """Review explicit MODEL dimensions against a replayed native receipt.
+
+    This is a negative-only A6 review, not a measurement or technical admission.
+    Existing documentary decisions and the A9 publication schema are untouched.
+    """
+    from ardrec.evidence.evidence_revision import normalize_revision, VALID
+    fingerprint(expected_admission_sha256)
+    fingerprint(expected_revision_sha256)
+    need(type(proposed_classification) is str and proposed_classification in VALID,
+         'AL06_DIMENSION_CLASSIFICATION')
+    args = dict(lifecycle_kwargs=deepcopy(lifecycle_kwargs),
+                expected_lifecycle_sha256=expected_lifecycle_sha256)
+    report = build(store_path, **args)
+    need(report['sha256'] == expected_admission_sha256, 'AL06_DIMENSION_ADMISSION_PIN')
+    matches = [(unit, condition, receipt) for unit in report['services']
+               for condition in unit['conditions'] for receipt in condition['receipts']
+               if unit['service_scenario_id'] == service_scenario_id
+               and condition['condition_id'] == condition_id
+               and receipt['attempt_id'] == attempt_id
+               and receipt['revision_sha256'] == expected_revision_sha256]
+    need(len(matches) == 1, 'AL06_DIMENSION_RECEIPT_BINDING')
+    unit, condition, receipt = matches[0]
+    dimensions = deepcopy(proposed_dimensions)
+    row = {'unit_id': service_scenario_id, 'configuration_sha256': report['configuration_sha256'],
+           'condition_id': condition_id, 'revision_id': 'PROPOSED-' + expected_revision_sha256,
+           'previous_revision_id': None, 'classification': proposed_classification,
+           'dimensions': dimensions, 'substitution': {'probability': None, 'impact': None}}
+    # The shared A6 mathematical validator is used only to reject insufficient
+    # dimensions. Its hypothetical contribution never enters this report.
+    try:
+        normalize_revision(row, {'unit_id': service_scenario_id,
+                                 'configuration_sha256': report['configuration_sha256']})
+    except ValueError as error:
+        if str(error) != 'EVIDENCE_SUPPORT_INSUFFICIENT':
+            raise
+        reason = 'EVIDENCE_SUPPORT_INSUFFICIENT'
+    else:
+        reason = condition['reason']
+    need(receipt['technical_admitted'] is False and condition['technical_classification'] == 'ND'
+         and unit['confirmed_rf'] is None, 'AL06_DIMENSION_PROMOTION')
+    need(verify(report, expected_admission_sha256, store_path, **args), 'AL06_DIMENSION_REPLAY')
+    result = {'schema': 'ardrec-al06-native-dimension-review-1',
+              'scope': 'SOURCE_BOUND_MODEL_DIMENSIONS_NOT_TECHNICAL_ADMISSION',
+              **{k: report[k] for k in ('record_id','execution_id','configuration_sha256','generation',
+                                        'head_sha256','snapshot_sha256','source_sha256')},
+              'admission_sha256': expected_admission_sha256, 'receipt_sha256': digest(receipt),
+              'service_scenario_id': service_scenario_id, 'condition_id': condition_id,
+              'attempt_id': attempt_id, 'revision_sha256': expected_revision_sha256,
+              'proposed_classification': proposed_classification, 'proposed_dimensions': dimensions,
+              'reason': reason, 'documentary_reason': condition['reason'], 'admitted': False,
+              'technical_classification': 'ND', 'confirmed_contribution': None, 'confirmed_rf': None,
+              'physical_freshness_accredited': False, 'technical_truth_accredited': False,
+              'operational_dispatch': False, 'p8': 'NO-GO'}
+    result['sha256'] = digest(result)
+    return result
+
+
 def publish_structural_result(store_path, *, admission, expected_admission_sha256,
                               **native_kwargs):
     """Gate the existing structural A9 path without changing its event schema.
