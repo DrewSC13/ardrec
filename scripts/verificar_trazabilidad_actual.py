@@ -615,9 +615,17 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0072: bounded dimension batch and downstream view.
+    al06_0072_previous = {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac'}
+    al06_0072_current = {'src/ardrec/coordination/native_admission.py': '79e9367c0f4fc43b7a93d7b51b426ae1ad5bf3db4e5ecc1af9786d4886b0a029', 'lab/tests/test_al06_read_lifecycle.py': '53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e'}
+    for path, digest in {'src/ardrec/coordination/native_admission.py': '79e9367c0f4fc43b7a93d7b51b426ae1ad5bf3db4e5ecc1af9786d4886b0a029', 'lab/tests/test_al06_read_lifecycle.py': '53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e', 'docs/AL-06-0072-dimension-batch-analytical-continuity.md': 'a20f7a57af819257f7d355d63ef0f9b3c677c61a88af088020258759234321ca'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0072 modificada: " + path)
     # AL-06-0071: exact source-bound proposed dimension review.
     for path, digest in {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac', 'docs/AL-06-0071-source-bound-dimension-review.md': 'd0f1057974c11ebdba05366c8a3f4e53c84550b72872c43667fa7939a1e876d7'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        if path in al06_0072_current:
+            require(digest == al06_0072_previous[path], 'Huella historica AL-06-0072 alterada: ' + path)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0072_current.get(path, digest),
                 "Fuente AL-06-0071 modificada: " + path)
     # AL-06-0069: supervisor integration.
     for path, digest in {'src/ardrec/supervised_reconciliation.py': '824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007', 'lab/tests/test_al07_supervised_reconciliation.py': '6e4d5806dcea39ce3b696e93aeaec7c9a191d1644b9ddbe79b0742f9cfbb20ec', 'docs/AL-06-0069-a10-supervisor-integration.md': '18458ad750377d1476a841bc4d13909ea40d38e95f171b77ccf00c1f1105b1fd'}.items():
@@ -665,7 +673,9 @@ def verify_al06_reviewed_sources(root):
         if path in al06_0071_current:
             require(path not in AL06_SOURCE_SHA256 and digest == al06_0071_historical[path], 'Huella historica AL-06-0071 alterada: ' + path)
         if path not in AL06_SOURCE_SHA256:
-            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0071_current.get(path, digest),
+            if path in al06_0072_current:
+                require(al06_0071_current[path] == al06_0072_previous[path], 'Huella historica AL-06-0072 alterada: ' + path)
+            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0072_current.get(path, al06_0071_current.get(path, digest)),
                     'Fuente AL-06-0030 modificada: ' + path)
 
     # AL-06-0038: Rust-to-A10 vertical regression pins.

@@ -153,32 +153,10 @@ def verify(report, expected_report_sha256, store_path, **kwargs):
     return True
 
 
-def review_dimensions(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
-                      expected_admission_sha256, service_scenario_id, condition_id,
-                      attempt_id, expected_revision_sha256, proposed_dimensions,
-                      proposed_classification):
-    """Review explicit MODEL dimensions against a replayed native receipt.
-
-    This is a negative-only A6 review, not a measurement or technical admission.
-    Existing documentary decisions and the A9 publication schema are untouched.
-    """
-    from ardrec.evidence.evidence_revision import normalize_revision, VALID
-    fingerprint(expected_admission_sha256)
-    fingerprint(expected_revision_sha256)
-    need(type(proposed_classification) is str and proposed_classification in VALID,
-         'AL06_DIMENSION_CLASSIFICATION')
-    args = dict(lifecycle_kwargs=deepcopy(lifecycle_kwargs),
-                expected_lifecycle_sha256=expected_lifecycle_sha256)
-    report = build(store_path, **args)
-    need(report['sha256'] == expected_admission_sha256, 'AL06_DIMENSION_ADMISSION_PIN')
-    matches = [(unit, condition, receipt) for unit in report['services']
-               for condition in unit['conditions'] for receipt in condition['receipts']
-               if unit['service_scenario_id'] == service_scenario_id
-               and condition['condition_id'] == condition_id
-               and receipt['attempt_id'] == attempt_id
-               and receipt['revision_sha256'] == expected_revision_sha256]
-    need(len(matches) == 1, 'AL06_DIMENSION_RECEIPT_BINDING')
-    unit, condition, receipt = matches[0]
+def _dimension_result(report, unit, condition, receipt, *, service_scenario_id,
+                      condition_id, attempt_id, expected_revision_sha256,
+                      expected_admission_sha256, proposed_dimensions, proposed_classification):
+    from ardrec.evidence.evidence_revision import normalize_revision
     dimensions = deepcopy(proposed_dimensions)
     row = {'unit_id': service_scenario_id, 'configuration_sha256': report['configuration_sha256'],
            'condition_id': condition_id, 'revision_id': 'PROPOSED-' + expected_revision_sha256,
@@ -197,7 +175,6 @@ def review_dimensions(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256
         reason = condition['reason']
     need(receipt['technical_admitted'] is False and condition['technical_classification'] == 'ND'
          and unit['confirmed_rf'] is None, 'AL06_DIMENSION_PROMOTION')
-    need(verify(report, expected_admission_sha256, store_path, **args), 'AL06_DIMENSION_REPLAY')
     result = {'schema': 'ardrec-al06-native-dimension-review-1',
               'scope': 'SOURCE_BOUND_MODEL_DIMENSIONS_NOT_TECHNICAL_ADMISSION',
               **{k: report[k] for k in ('record_id','execution_id','configuration_sha256','generation',
@@ -212,6 +189,79 @@ def review_dimensions(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256
               'operational_dispatch': False, 'p8': 'NO-GO'}
     result['sha256'] = digest(result)
     return result
+
+
+def review_dimension_batch(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
+                           expected_admission_sha256, service_scenario_id, condition_id,
+                           attempt_id, expected_revision_sha256, proposed_vectors,
+                           proposed_classification):
+    """Evaluate up to sixteen MODEL vectors against one pinned receipt and replay.
+
+    No caching between calls, no admission, no state mutation, no physical authority.
+    The downstream view is copied from the same native admission report.
+    """
+    from ardrec.evidence.evidence_revision import VALID
+    fingerprint(expected_admission_sha256)
+    fingerprint(expected_revision_sha256)
+    need(type(proposed_classification) is str and proposed_classification in VALID,
+         'AL06_DIMENSION_CLASSIFICATION')
+    vectors = deepcopy(proposed_vectors)
+    need(type(vectors) is list and 1 <= len(vectors) <= 16, 'AL06_DIMENSION_BATCH_SIZE')
+    for dimensions in vectors:
+        need(type(dimensions) is list and len(dimensions) == 4 and
+             all(type(v) is int and 0 <= v <= 4 for v in dimensions),
+             'EVIDENCE_DIMENSIONS_INVALID')
+    args = dict(lifecycle_kwargs=deepcopy(lifecycle_kwargs),
+                expected_lifecycle_sha256=expected_lifecycle_sha256)
+    report = build(store_path, **args)
+    need(report['sha256'] == expected_admission_sha256, 'AL06_DIMENSION_ADMISSION_PIN')
+    matches = [(unit, condition, receipt) for unit in report['services']
+               for condition in unit['conditions'] for receipt in condition['receipts']
+               if unit['service_scenario_id'] == service_scenario_id
+               and condition['condition_id'] == condition_id
+               and receipt['attempt_id'] == attempt_id
+               and receipt['revision_sha256'] == expected_revision_sha256]
+    need(len(matches) == 1, 'AL06_DIMENSION_RECEIPT_BINDING')
+    unit, condition, receipt = matches[0]
+    results = [_dimension_result(report, unit, condition, receipt,
+                 service_scenario_id=service_scenario_id, condition_id=condition_id,
+                 attempt_id=attempt_id, expected_revision_sha256=expected_revision_sha256,
+                 expected_admission_sha256=expected_admission_sha256,
+                 proposed_dimensions=dimensions, proposed_classification=proposed_classification)
+               for dimensions in vectors]
+    closure = unit['closure']
+    need(unit['a7_candidate_rf'] is None and unit['confirmed_rf'] is None and
+         unit['a9_numeric_publication'] == 'DENIED' and
+         closure['candidate_transition'] is None and closure['applied_transition'] is None,
+         'AL06_DIMENSION_DOWNSTREAM_PROMOTION')
+    need(verify(report, expected_admission_sha256, store_path, **args), 'AL06_DIMENSION_REPLAY')
+    result = {'schema': 'ardrec-al06-native-dimension-batch-1',
+              'scope': 'SOURCE_BOUND_MODEL_DIMENSIONS_NOT_TECHNICAL_ADMISSION',
+              **{k: report[k] for k in ('record_id','execution_id','configuration_sha256','generation',
+                                       'head_sha256','snapshot_sha256','source_sha256')},
+              'admission_sha256': expected_admission_sha256, 'results': results,
+              'downstream': {'a7_denial_model': deepcopy(unit['a7_denial_model']),
+                             'a7_candidate_rf': unit['a7_candidate_rf'],
+                             'confirmed_rf': unit['confirmed_rf'],
+                             'closure': deepcopy(closure),
+                             'a9_numeric_publication': unit['a9_numeric_publication']},
+              'operational_dispatch': False, 'p8': 'NO-GO'}
+    result['sha256'] = digest(result)
+    return result
+
+
+def review_dimensions(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
+                      expected_admission_sha256, service_scenario_id, condition_id,
+                      attempt_id, expected_revision_sha256, proposed_dimensions,
+                      proposed_classification):
+    """Compatibility entry: identical individual result, one-element batch."""
+    return review_dimension_batch(store_path, lifecycle_kwargs=lifecycle_kwargs,
+        expected_lifecycle_sha256=expected_lifecycle_sha256,
+        expected_admission_sha256=expected_admission_sha256,
+        service_scenario_id=service_scenario_id, condition_id=condition_id,
+        attempt_id=attempt_id, expected_revision_sha256=expected_revision_sha256,
+        proposed_vectors=[proposed_dimensions],
+        proposed_classification=proposed_classification)['results'][0]
 
 
 def publish_structural_result(store_path, *, admission, expected_admission_sha256,
