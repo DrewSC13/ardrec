@@ -615,6 +615,10 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0069: supervisor integration.
+    for path, digest in {'src/ardrec/supervised_reconciliation.py': '824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007', 'lab/tests/test_al07_supervised_reconciliation.py': '6e4d5806dcea39ce3b696e93aeaec7c9a191d1644b9ddbe79b0742f9cfbb20ec', 'docs/AL-06-0069-a10-supervisor-integration.md': '18458ad750377d1476a841bc4d13909ea40d38e95f171b77ccf00c1f1105b1fd'}.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                "Fuente AL-06-0069 modificada: " + path)
     # AL-06-0068: A10 durable budget advance.
     for path, digest in {'src/ardrec/reconciliation.py': '286ded614c23d2e137a42e3dab2914d16096770901e53a5dd1bdbe35b0327b8c', 'tests/unit/test_reconciliation.py': 'b91abee9232243b5e4af4824d1f94119b0438b4148870654ad87f779c23efb2c', 'docs/AL-06-0068-a10-budget-advance.md': '884c84237fa3a8ab141083dc3ed71e5db8ca45d1f36ca68682ed36c25c3ef29a'}.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
@@ -799,8 +803,13 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 "Fuente E3.7 modificada: " + path)
     verify_al06_reviewed_sources(root)
+    # AL-06-0069: exact successors, retain AL07 historical source map.
+    al06_0069_historical = {'src/ardrec/supervised_reconciliation.py': 'ae103a86dd654b1081cc6e8b9d436d49b6ca6226a905cdd87574d89f44dcadc4', 'lab/tests/test_al07_supervised_reconciliation.py': '10200f21880fabf6ab22ca44434cb78aac68667e3cfdcf55c469289d7df5edb6'}
+    al06_0069_current = {'src/ardrec/supervised_reconciliation.py': '824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007', 'lab/tests/test_al07_supervised_reconciliation.py': '6e4d5806dcea39ce3b696e93aeaec7c9a191d1644b9ddbe79b0742f9cfbb20ec'}
     for path, digest in AL07_SOURCE_SHA256.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        if path in al06_0069_current:
+            require(digest == al06_0069_historical[path], "Huella historica AL-07 alterada: " + path)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0069_current.get(path, digest),
                 "Fuente AL-07 modificada: " + path)
     for path, digest in AL04_SOURCE_SHA256.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,

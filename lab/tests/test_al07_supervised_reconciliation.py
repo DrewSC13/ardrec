@@ -29,7 +29,7 @@ def probe(path, operation, data=None):
 
 
 class SupervisedReconciliationTests(unittest.TestCase):
-    def prepare(self, phase='completed'):
+    def prepare(self, phase='completed', *, limit=3):
         temp = tempfile.TemporaryDirectory(prefix='ardrec-al07-test-'); self.addCleanup(temp.cleanup)
         root = Path(temp.name); rust = root/'rust'; python = root/'python'
         probe(rust,'create'); probe(rust,'register',FIXTURES['request'])
@@ -42,7 +42,7 @@ class SupervisedReconciliationTests(unittest.TestCase):
                 expected=encode_message(data)
         store = fixtures.DurableStore.create(python, fixtures.INITIAL); self.addCleanup(store.close)
         fixtures.prepare(store); fixtures.reserve(store)
-        raw=begin_query(store,message_id='QUERY-AL07',created_at='2026-10-19T12:00:20Z')
+        raw=begin_query(store,message_id='QUERY-AL07',created_at='2026-10-19T12:00:20Z',limit=limit)
         kw={'worker_path':WORKER,'expected_worker_sha256':digest(WORKER.read_bytes()),
             'journal_path':rust,'expected_head':store.head_sha256,
             'expected_journal_head_sha256':digest((rust/'HEAD').read_bytes()),'timeout':20}
@@ -80,6 +80,37 @@ class SupervisedReconciliationTests(unittest.TestCase):
         self.assertEqual(result.decision.action,'QUERY_REQUIRED')
         self.assertFalse(result.decision.new_execution_authorized)
         self.assertFalse(store.state.attempts[0].technical_resolved)
+        # A genuine local Rust reconciliation response at the final allowed turn.
+        store,path,rust,raw,_,kw=self.prepare('uncertain',limit=1)
+        before=store.state; query_head=store.head_sha256
+        with clock_archive.ClockArchive.create(rust.parent/'clock-archive') as archive:
+            result=reconcile(store,**kw,timing_archive=archive)
+            self.assertTrue(result.worker_exit_ok)
+            self.assertEqual(result.decision.action,'INVOCATION_ENDED')
+            self.assertEqual(result.decision.queries_used,1)
+            self.assertFalse(result.decision.new_execution_authorized)
+            self.assertEqual(store.state.invocation.value,'DETENIDA')
+            self.assertEqual(store.state.confirmed,before.confirmed)
+            self.assertEqual(store.state.services,before.services)
+            self.assertEqual(store.state.pending_attempts,('ATT-1',))
+            self.assertEqual(store.state.attempts[0].request,before.attempts[0].request)
+            self.assertFalse(store.state.attempts[0].technical_resolved)
+            self.assertEqual(store.state.incorporated_execution_count,0)
+            self.assertEqual(result.timing_archive_status,'PERSISTED')
+            receipt=archive.recover(result.timing_archive_reference)
+            reply_head=receipt['context']['analytical_head_after']
+            self.assertEqual(receipt['context']['analytical_head_before'],query_head)
+            self.assertEqual(store.state.invocation_reason_reference,'A10-BUDGET-'+reply_head)
+            self.assertNotEqual(store.head_sha256,reply_head)
+        terminal=store.head_sha256; store.close()
+        with fixtures.reopen(path,expected_head=terminal) as recovered:
+            self.assertEqual(inspect_recovery(recovered),result.decision)
+            kw['expected_head']=terminal
+            with patch('ardrec.supervised_reconciliation.subprocess.Popen') as launch:
+                with self.assertRaisesRegex(SupervisionError,'query_required'):
+                    reconcile(recovered,**kw)
+                launch.assert_not_called()
+            self.assertEqual(recovered.head_sha256,terminal)
 
     def test_wrong_binary_rejected_before_spawn(self):
         store,_,_,raw,_,kw=self.prepare();kw['expected_worker_sha256']='0'*64
