@@ -94,6 +94,17 @@ def build_snapshot(
     phase="PENDIENTE",
 ):
 
+    return _build_snapshot(report, expected_report_sha256, generation=generation,
+                           phase=phase)
+
+
+def _build_snapshot(report, expected_report_sha256, *, generation, phase,
+                    frozen_step=None):
+    """Internal builder shared by the historical and frozen R358 contracts.
+
+    The frozen step is produced only by complete source replay in R358.
+    It never represents a native service publication.
+    """
     verify_source(report, expected_report_sha256)
 
     need(
@@ -162,6 +173,43 @@ def build_snapshot(
         },
     }
 
+    values = report["analysis"]
+    if frozen_step is not None:
+        row, inventory, events, predecessor = frozen_step
+        need(row["generation"] == generation
+             and row["model_report_sha256"] == expected_report_sha256
+             and row["confirmed_rf"] is None
+             and row["applied_transition"] is None
+             and row["a6"] == "ND", "FROZEN_MODEL_STEP_INVALID")
+        scope = SCHEMA + "-frozen-2"
+        for payload in payloads.values():
+            payload["scope"] = scope
+        payloads["characterization"]["condition_inventory"] = list(inventory)
+        payloads["evidence_repository"].update({
+            "missing_conditions": row["missing_conditions"],
+            "mathematical_point_available": row["mathematical_point_available"],
+        })
+        payloads["objective_status"].update({
+            "frozen_coverage_complete": row["frozen_coverage_complete"],
+            "mathematical_point_available": row["mathematical_point_available"],
+            "technical_coverage": "ND",
+        })
+        payloads["history"].update({
+            "predecessor_snapshot_sha256": predecessor,
+            "events": events,
+            "semantic_projection_sha256": row["semantic_projection_sha256"],
+            "analysis": row["analysis"],
+            "reset_reasons": row["reset_reasons"],
+        })
+        payloads["convergence_window"]["mathematical_window"] = row["window"]
+        payloads["pending_controls"].update({
+            "unresolved_model_conditions": row["pending"],
+            "ordinary_criteria": row["ordinary_criteria"],
+            "ordinary_gate": row["ordinary_gate"],
+            "guard": row["guard"],
+        })
+        values = row["analysis"]
+
     need(
         set(payloads) == set(ROLES),
         "REFERENCE_ROLE_SET_INVALID",
@@ -207,8 +255,6 @@ def build_snapshot(
             "reference": reference,
             "sha256": pin,
         })
-
-    values = report["analysis"]
 
     need(
         set(values) == set(ANALYSIS_FIELDS),

@@ -289,6 +289,76 @@ class AnalyticalArchive:
                 os.close(folder)
             # Conservar restos para diagnóstico; nunca promoverlos durante la recuperación.
 
+    def load_model_commit(self, expected_sha256):
+        """Read an externally pinned, immutable model-only batch commit."""
+        self._check()
+        try:
+            raw = self._read(self._root, expected_sha256)
+            document = decode(raw)
+            require(type(document) is dict and document.get('format') == 'ardrec-model-batch-commit-1'
+                    and document.get('operational_publication') is False
+                    and document.get('confirmed_rf') is None
+                    and document.get('p8') == 'NO-GO', 'model_commit_scope')
+            self._check()
+            os.fsync(self._root)
+            return document
+        except BaseException:
+            self._poisoned = True
+            raise
+
+    def store_model_commit(self, document, expected_sha256):
+        """Commit marker installed last under the existing archive writer lock.
+
+        A marker is not evidence admission, native HEAD or execution authority.
+        Semantic callers must independently replay the whole batch first.
+        """
+        self._check()
+        raw = canonical(document)
+        require(digest(raw) == expected_sha256, 'model_commit_pin')
+        require(type(document) is dict and document.get('format') == 'ardrec-model-batch-commit-1'
+                and document.get('operational_publication') is False
+                and document.get('confirmed_rf') is None
+                and document.get('p8') == 'NO-GO', 'model_commit_scope')
+        filename = expected_sha256 + '.json'
+        try:
+            try:
+                os.stat(filename, dir_fd=self._root, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                require(self.load_model_commit(expected_sha256) == document, 'model_commit_conflict')
+                return expected_sha256
+            temporary = '.pending-model-commit-' + uuid.uuid4().hex
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                         0o600, dir_fd=self._root)
+            try:
+                offset = 0
+                while offset < len(raw):
+                    written = os.write(fd, raw[offset:])
+                    require(written > 0, 'write_stalled')
+                    offset += written
+                os.fchmod(fd, 0o400)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            self._check()
+            self._fault('before_model_commit')
+            # Cooperative writers hold LOCK; never replace a retained marker.
+            try:
+                os.stat(filename, dir_fd=self._root, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise StorageError('model_commit_conflict')
+            os.rename(temporary, filename, src_dir_fd=self._root, dst_dir_fd=self._root)
+            self._fault('after_model_commit')
+            os.fsync(self._root)
+            require(self.load_model_commit(expected_sha256) == document, 'model_commit_readback')
+            return expected_sha256
+        except BaseException:
+            self._poisoned = True
+            raise
+
     def close(self):
         if not self._closed:
             for fd in reversed(self._fds):

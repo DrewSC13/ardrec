@@ -48,17 +48,29 @@ def _semantic_context(sources, pin):
     return deepcopy(sources), pin
 
 
-def _load_semantic(archive, sha, state, context, source_pin, previous=None):
+def _load_semantic(archive, sha, state, context, source_pin, previous=None, previous_state=None):
     # Import lazily: the documentary producer itself imports persistence.
-    from ardrec.coordination.native_analytical_contract import verify_recovered
+    from ardrec.coordination.native_analytical_contract import (
+        build_candidate, verify_recovered, verify_successor,
+    )
     require(context is not None, "semantic_sources_required")
     sources, pin = context
     _hash(source_pin)
     require(pin == source_pin, "semantic_source_pin_mismatch")
+    require((previous is None) == (previous_state is None), "semantic_previous_pair_required")
     snapshot = _load_analytical(archive, sha, state, previous, counters=True)
     candidate = verify_recovered(snapshot, state, expected_snapshot_sha256=sha, **sources)
     require(candidate.source_sha256 == pin, "semantic_source_pin_mismatch")
     require(candidate.complete_catalog is True, "semantic_catalog_incomplete")
+    if previous is not None:
+        previous_candidate = build_candidate(previous_state, **sources)
+        require(
+            previous.snapshot_sha256 == previous_candidate.snapshot_sha256
+            and previous.projections == previous_candidate.projections
+            and previous.references == previous_candidate.references,
+            "semantic_previous_recovery_mismatch",
+        )
+        verify_successor(previous_candidate, candidate)
     return snapshot
 
 
@@ -490,8 +502,11 @@ class DurableStore:
         if operation in ANALYTICAL_OPERATIONS:
             previous = (None if self._analytical_snapshot_sha256 is None else self._validated_analytical())
             if operation in SEMANTIC_OPERATIONS:
-                _load_semantic(self._analytical_archive, args["snapshot_sha256"], new_state,
-                               self._semantic_context, args["semantic_source_sha256"], previous)
+                _load_semantic(
+                    self._analytical_archive, args["snapshot_sha256"], new_state,
+                    self._semantic_context, args["semantic_source_sha256"], previous,
+                    self._semantic_state,
+                )
             else:
                 _load_analytical(self._analytical_archive, args["snapshot_sha256"], new_state, previous,
                                  counters=operation in COUNTER_OPERATIONS)
@@ -643,8 +658,10 @@ class DurableStore:
                 if operation in SEMANTIC_OPERATIONS:
                     pin = args["semantic_source_sha256"]
                     require(semantic_pin is None or pin == semantic_pin, "semantic_source_pin_mismatch")
-                    analytical = _load_semantic(self._analytical_archive, args["snapshot_sha256"], state,
-                                                self._semantic_context, pin, analytical)
+                    analytical = _load_semantic(
+                        self._analytical_archive, args["snapshot_sha256"], state,
+                        self._semantic_context, pin, analytical, semantic_state,
+                    )
                     semantic_state, semantic_pin = state, pin
                 else:
                     analytical = _load_analytical(self._analytical_archive, args["snapshot_sha256"], state, analytical,
@@ -740,6 +757,95 @@ class DurableStore:
             self._poisoned = True
             raise
 
+    def analytical_history(self):
+        """Replay the immutable generation chain at this locked HEAD.
+
+        Values are projections, not accredited technical risk. Pending journal
+        changes are deliberately excluded. No reservation or publication occurs.
+        """
+        from ardrec.analytical import encode_projection
+        from ardrec.analytical_references import decode
+        from ardrec.contracts import ND
+        from ardrec.coordination.native_analytical_semantics import native_history_window
+        self._check()
+        require(self._semantic_state is not None, "semantic_history_mode_required")
+        head_pin = digest(self._head_raw)
+        generation = self._state.confirmed.generation
+        require(generation < MAX_RECORDS, "semantic_history_capacity")
+        # The current generation digest is anchored in HEAD. Every previous
+        # digest is in an immutable, content-addressed generation object.
+        chain = []
+        pin = self._head["generation_digest"]
+        seen = set()
+        for index in range(generation, -1, -1):
+            require(pin not in seen, "semantic_history_duplicate")
+            seen.add(pin)
+            obj = self._object("generations", pin)
+            exact_fields(obj, ("format", "previous", "state", "analytical_snapshot_sha256",
+                               "analytical_validation", "semantic_source_sha256"))
+            require(obj["format"] == FORMAT and
+                    obj["analytical_validation"] == "native_semantics_v1" and
+                    obj["semantic_source_sha256"] == self._semantic_source_sha256,
+                    "semantic_history_source")
+            state = unpack(obj["state"])
+            require(type(state) is GlobalState and state.confirmed.generation == index and
+                    state.confirmed.record_id == self._record and
+                    state.confirmed.configuration_sha256 == self._configuration and
+                    state.execution_id == self._state.execution_id,
+                    "semantic_history_context")
+            chain.append(pin)
+            pin = obj["previous"]
+        require(pin is None, "semantic_history_root")
+        previous, previous_state = None, None
+        rows = []
+        refs = set()
+        output_bytes = 0
+        for pin in reversed(chain):
+            obj = self._object("generations", pin)
+            state = unpack(obj["state"])
+            ref = state.confirmed.generation_reference
+            require(ref not in refs, "semantic_history_reference_reused")
+            refs.add(ref)
+            snapshot = _load_semantic(self._analytical_archive,
+                obj["analytical_snapshot_sha256"], state, self._semantic_context,
+                self._semantic_source_sha256, previous, previous_state)
+            projections = []
+            for projection in snapshot.projections:
+                raw = encode_projection(projection)
+                # Genesis is a mathematical baseline. In this profile all
+                # later risks are ND; none is a confirmed convergence sample.
+                genesis = state.confirmed.generation == 0
+                require(genesis or type(projection.analysis.recalibrated_risk) is ND,
+                        "semantic_history_numeric_promotion")
+                projections.append({"projection_sha256": digest(raw),
+                    "projection": decode(raw),
+                    "risk_scope": "INITIAL_BASELINE" if genesis else "ND",
+                    "technical_risk_accredited": False,
+                    "eligible_convergence_sample": False})
+            row = {"generation": state.confirmed.generation,
+                "generation_reference": ref, "generation_sha256": pin,
+                "previous_generation_sha256": obj["previous"],
+                "snapshot_sha256": snapshot.snapshot_sha256,
+                "projections": projections}
+            output_bytes += len(canonical(row))
+            require(output_bytes <= MAX_OBJECT_BYTES, "semantic_history_output_capacity")
+            rows.append(row)
+            previous, previous_state = snapshot, state
+        require(previous.snapshot_sha256 == self._analytical_snapshot_sha256 and
+                previous_state == self._semantic_state, "semantic_history_head")
+        self._check()
+        require(digest(self._head_raw) == head_pin, "semantic_history_changed")
+        result = {"schema": "ardrec-al06-native-history-1",
+            "record_id": self._record, "execution_id": self._state.execution_id,
+            "configuration_sha256": self._configuration, "head_sha256": head_pin,
+            "source_sha256": self._semantic_source_sha256,
+            "snapshot_sha256": previous.snapshot_sha256, "generation": generation,
+            "generations": rows, "technical_truth_accredited": False,
+            "convergence": native_history_window(previous),
+            "operational_dispatch": False, "p8": "NO-GO"}
+        result["sha256"] = digest(canonical(result))
+        return result
+
     @property
     def temporal_status(self):
         from ardrec.messages import MessageError
@@ -825,14 +931,90 @@ class DurableStore:
                 "semantic_candidate_source_invalid")
         return candidate
 
-    def publish_analytical_semantics(self, *, expected_generation, reference, event, snapshot_sha256):
-        """Publish a preinstalled, source-replayed snapshot with the native receipt."""
+    def publish_analytical_semantics(self, *, expected_generation, reference, event,
+                                     snapshot_sha256, expected_head=None):
+        """Publish a preinstalled, source-replayed snapshot with the native receipt.
+
+        Reviewed callers pin the exact journal HEAD, not just its generation.
+        The optional keyword preserves compatibility with historical callers.
+        """
         self._check()
         require(self._semantic_state is not None, "semantic_initialization_required")
+        if expected_head is not None:
+            _hash(expected_head)
+            require(digest(self._head_raw) == expected_head, "semantic_publication_head_cas")
         return self._commit("publish_analytical_semantics_v1", {
             "expected_generation": expected_generation, "reference": reference,
             "event": event, "snapshot_sha256": snapshot_sha256,
             "semantic_source_sha256": self._semantic_source_sha256})
+
+    def recover_structural_publication(self, *, expected_previous_head, expected_generation,
+                                       reference, event, snapshot_sha256, expected_source):
+        """Read back the exact last publication after reopening a durable store.
+
+        No retry, reservation or write is performed. Only the current journal
+        tip can establish the receipt. A later journal entry requires a fresh
+        review, even if the generation number has not changed.
+        """
+        from ardrec.contracts import ND
+        for pin in (expected_previous_head, snapshot_sha256, expected_source):
+            _hash(pin)
+        _index(expected_generation)
+        self._check()
+        require(self._semantic_state is not None, "semantic_initialization_required")
+        head_pin = digest(self._head_raw)
+        require(self._semantic_source_sha256 == expected_source and
+                self._analytical_snapshot_sha256 == snapshot_sha256 and
+                self._state.confirmed.generation == expected_generation + 1,
+                "semantic_receipt_context")
+        require(self._head["sequence"] > 0, "semantic_receipt_tip")
+        tip = self._object("journal", self._head["journal_digest"])
+        require(tip["operation"] == "publish_analytical_semantics_v1" and
+                tip["sequence"] == self._head["sequence"] and
+                tip["generation_digest"] == self._head["generation_digest"] and
+                tip["state_sha256"] == digest(canonical(pack(self._state))),
+                "semantic_receipt_tip")
+        require(unpack(tip["args"]) == {
+            "expected_generation": expected_generation, "reference": reference,
+            "event": event, "snapshot_sha256": snapshot_sha256,
+            "semantic_source_sha256": expected_source}, "semantic_receipt_arguments")
+        previous = self._object("journal", tip["previous"])
+        generation = self._object("generations", self._head["generation_digest"])
+        require(previous["sequence"] == tip["sequence"] - 1 and
+                previous["generation_digest"] == generation["previous"],
+                "semantic_receipt_predecessor")
+        prior = self._object("generations", previous["generation_digest"])
+        prior_state = unpack(prior["state"])
+        require(type(prior_state) is GlobalState and
+                prior_state.confirmed.generation == expected_generation and
+                prior_state.confirmed.record_id == self._record and
+                prior_state.confirmed.configuration_sha256 == self._configuration and
+                prior_state.execution_id == self._state.execution_id and
+                prior["semantic_source_sha256"] == expected_source,
+                "semantic_receipt_predecessor")
+        previous_head = {"format": self._head_format, "record_id": self._record,
+                         "configuration_sha256": self._configuration,
+                         "sequence": previous["sequence"], "journal_digest": tip["previous"],
+                         "generation_digest": previous["generation_digest"],
+                         "generation": expected_generation}
+        previous_raw = canonical({"head": previous_head, "sha256": digest(canonical(previous_head))})
+        require(digest(previous_raw) == expected_previous_head, "semantic_receipt_previous_head")
+        snapshot = self._validated_analytical()
+        require(all(type(p.analysis.recalibrated_risk) is ND for p in snapshot.projections),
+                "semantic_receipt_numeric_promotion")
+        self._check()
+        require(digest(self._head_raw) == head_pin, "semantic_receipt_changed")
+        result = {"schema": "ardrec-al06-structural-publication-receipt-1",
+                  "record_id": self._record, "execution_id": self._state.execution_id,
+                  "configuration_sha256": self._configuration,
+                  "generation": expected_generation + 1, "reference": reference, "event": event,
+                  "previous_head_sha256": expected_previous_head, "head_sha256": head_pin,
+                  "snapshot_sha256": snapshot_sha256, "source_sha256": expected_source,
+                  "state_sha256": tip["state_sha256"], "journal_sha256": self._head["journal_digest"],
+                  "confirmed_rf": None, "technical_truth_accredited": False,
+                  "operational_dispatch": False, "p8": "NO-GO"}
+        result["sha256"] = digest(canonical(result))
+        return result
 
     def publish_analytical_counters(self, *, expected_generation, reference, event, snapshot_sha256):
         """Anclar y verificar contadores desde los recibos de la generación candidata."""

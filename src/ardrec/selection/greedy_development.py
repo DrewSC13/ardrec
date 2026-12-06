@@ -38,13 +38,13 @@ def need(ok: bool, code: str) -> None:
         raise SelectionError(code)
 
 
-def canon(obj: Any) -> bytes:
+def canon(obj: Any, *, max_bytes: int = MAX_BYTES) -> bytes:
     try:
         b = json.dumps(obj, sort_keys=True, separators=(',', ':'),
                        ensure_ascii=True, allow_nan=False).encode('ascii')
     except (ValueError, TypeError, OverflowError, UnicodeError, RecursionError) as e:
         raise SelectionError('serialization') from e
-    need(len(b) <= MAX_BYTES, 'too_large')
+    need(len(b) <= max_bytes, 'too_large')
     return b
 
 
@@ -68,13 +68,16 @@ def _rank_key(priority, precedence, service, case):
     return (-priority, precedence, service, case)
 
 
-def select_projected(candidates, session_sha256):
+def select_projected(candidates, session_sha256, *, retained=False):
     """A4 model projection with explicit PA, case state and execution ceiling.
 
     Inputs are declared model facts, not verified native state or authority.
     Never reserves attempts, dispatches, closes services or publishes A9.
     """
-    need(type(candidates) is list and len(candidates) <= 64, 'candidates_invalid')
+    # Retained native v1 is a distinct, deliberately non-promoting scope.
+    # Unknown PA and precedence are not substituted with zero or a default.
+    need(type(retained) is bool, 'retained_scope_invalid')
+    need(type(candidates) is list and len(candidates) <= (4096 if retained else 64), 'candidates_invalid')
     need(type(session_sha256) is str and re.fullmatch(r'[a-f0-9]{64}', session_sha256) is not None,
          'session_binding_invalid')
     expected = {'service','case','priority','precedence','service_state','case_state',
@@ -86,24 +89,30 @@ def select_projected(candidates, session_sha256):
     for item in candidates:
         need(type(item) is dict and set(item) == expected, 'candidate_schema')
         sid, cid = item['service'], item['case']
-        need(type(sid) is str and IDENT.fullmatch(sid) is not None and
-             type(cid) is str and IDENT.fullmatch(cid) is not None, 'candidate_id')
+        identifier = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z', re.ASCII) if retained else IDENT
+        need(type(sid) is str and identifier.fullmatch(sid) is not None and
+             type(cid) is str and identifier.fullmatch(cid) is not None, 'candidate_id')
         need((sid,cid) not in seen, 'duplicate_candidate')
         seen.add((sid,cid))
         need(type(item['service_state']) is str and item['service_state'] in phases, 'phase_invalid')
         need(type(item['case_state']) is str and item['case_state'] in ('PENDIENTE','BLOQUEADO'), 'case_state_invalid')
         guard = item['guard']
         need(type(guard) is bool or (type(guard) is str and guard == 'ND'), 'guard_invalid')
-        need(valid_precedence(item['precedence']), 'precedence_invalid')
+        need(valid_precedence(item['precedence']) or (retained and item['precedence'] is None),
+             'precedence_invalid')
+        if retained:
+            need(guard is False and item['priority'] is None, 'retained_promotion')
         executions, limit = item['executions'], item['limit']
         need(type(executions) is int and type(limit) is int and 0 <= executions <= limit <= 2**63-1,
              'execution_ceiling_invalid')
-        priority = rational(item['priority'])
+        priority = None if retained else rational(item['priority'])
         blockers = []
         if item['service_state'] != 'PENDIENTE': blockers.append('STATE_NOT_PENDING')
         if item['case_state'] != 'PENDIENTE': blockers.append('CASE_NOT_PENDING')
         if guard is not True: blockers.append('GUARD_NOT_TRUE')
         if executions >= limit: blockers.append('CASE_CEILING_REACHED')
+        if priority is None: blockers.append('PRIORITY_NOT_EVALUATED')
+        if item['precedence'] is None: blockers.append('PRECEDENCE_NOT_DETERMINED')
         row = {**item, 'eligible': not blockers, 'blockers': blockers}
         rows.append(row)
         if not blockers:
@@ -115,13 +124,18 @@ def select_projected(candidates, session_sha256):
               'session_sha256':session_sha256, 'candidates':rows, 'eligible_count':len(eligible),
               'selected':selected, 'selection_is_operational':False, 'operational_dispatch':False,
               'published_generation':None, 'p8_operational':'NO-GO'}
-    report['sha256'] = sha(canon(report))
+    if retained:
+        report.update(schema='ardrec-al06-a4-retained-selection-v2',
+                      source_kind='RETAINED_NATIVE_PROJECTION_ONLY')
+    report['sha256'] = sha(canon(report, max_bytes=2*1024*1024 if retained else MAX_BYTES))
     return report
 
 
-def verify_projected_selection(report, candidates, session_sha256):
+def verify_projected_selection(report, candidates, session_sha256, *, retained=False):
     need(type(report) is dict, 'report_invalid')
-    need(canon(report) == canon(select_projected(candidates, session_sha256)), 'report_not_reproducible')
+    limit = 2*1024*1024 if retained else MAX_BYTES
+    need(canon(report, max_bytes=limit) == canon(select_projected(candidates, session_sha256, retained=retained),
+         max_bytes=limit), 'report_not_reproducible')
     return True
 
 

@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 
 from ardrec.analytics.exact_preview import canonical, digest
 from ardrec.experiments.r382_profile_replay import parse
-from ardrec.initialization.rule_preflight import preflight_rule_configuration
+from ardrec.initialization.rule_preflight import NATIVE_FIELDS, preflight_rule_configuration
 from ardrec.initialization.initial_preview import prepare_initial_preview
 from ardrec.initialization.dependency_preview import prepare_dependency_preview
 from ardrec.initialization.control_preview import prepare_control_preview
@@ -179,12 +179,13 @@ def correlate_plan(report, context):
             'physical_freshness_accredited':False, 'operational_dispatch':False}
 
 
-def decision_review(report, expected):
+def decision_review(report, expected, *, sources=None, characterizations=None):
     """Explain abstention from a pinned native consumer, not authorize A5.
 
     The seal establishes content consistency only. The caller obtains this
     report by native replay; a detached report is not a physical attestation.
-    No ranking is computed for unknown inputs or ineligible cases.
+    No ranking is computed for unknown inputs or ineligible cases.  The
+    integrated cycle additionally evaluates A3 from the frozen configuration.
     """
     from ardrec.state import Truth
     from ardrec.rules.kernel import evaluate
@@ -197,6 +198,15 @@ def decision_review(report, expected):
          and report['dispatch_allowed'] is False
          and report['technical_truth_accredited'] is False
          and report['p8']=='NO-GO','A10_DECISION_SCOPE')
+    need((sources is None)==(characterizations is None),'A10_AGENDA_SOURCE_PAIR')
+    agendas = {}
+    if sources is not None:
+        from ardrec.initialization.integrated_preview import assemble_integrated_preview
+        integrated = assemble_integrated_preview(sources['rules'],sources['initial'],sources['dependencies'],sources['controls'])
+        need(set(characterizations)=={u['service_scenario_id'] for u in report['services']},'A10_AGENDA_UNIT_SCOPE')
+        for unit in report['services']:
+            sid = unit['service_scenario_id']
+            agendas[sid] = _configured_agenda(report,unit,characterizations[sid],sources['rules'],integrated)
     rows=[]; seen=set()
     for unit in report['services']:
         sid=unit['service_scenario_id']
@@ -209,8 +219,13 @@ def decision_review(report, expected):
             facts={'structural_readiness': Truth.FALSO if blockers else Truth.VERDADERO,
                    'technical_eligibility':Truth.ND,
                    'operational_authority':Truth.FALSO}
-            guard=evaluate({'op':'Y','args':[{'op':'CAMPO','nombre':k} for k in facts]},
-                           {k:'LOGICO' for k in facts},facts)
+            if sources is not None:
+                configured = agendas[sid]['cases'][case['case_id']]
+                guard = Truth(configured['operational_guard'])
+                facts = {k:Truth(v) for k,v in configured['facts'].items()} | {'operational_authority':Truth.FALSO}
+            else:
+                guard=evaluate({'op':'Y','args':[{'op':'CAMPO','nombre':k} for k in facts]},
+                               {k:'LOGICO' for k in facts},facts)
             need(guard is Truth.FALSO,'A10_DECISION_GUARD')
             rows.append({'service_scenario_id':sid,'case_id':case['case_id'],
                          'confirmed_phase':unit['confirmed_phase'],'candidate_phase':unit['candidate_phase'],
@@ -227,12 +242,16 @@ def decision_review(report, expected):
          'a4_status':'ABSTAINED_NO_ELIGIBLE_CASE','pending_attempts':list(report['pending_attempts']),
          'unpublished_candidate':report['unpublished_candidate'],'a5_new_reservation':False,
          'operational_dispatch':False,'a6':'ND','confirmed_rf':None,'p8':'NO-GO'}
+    if sources is not None:
+        out['schema'] = SCHEMA+'-decision-2'
+        out['configured_agenda'] = agendas
     out['sha256']=digest(out);return out
 
 
 MODEL_CONTEXT=('record_id','execution_id','configuration_sha256','generation',
                'head_sha256','snapshot_sha256','source_sha256','current_state_sha256')
 MODEL_SCHEMA=SCHEMA+'-hypothesis-input-1'
+TRAJECTORY_SCHEMA=SCHEMA+'-hypothesis-trajectory-input-2'
 
 
 def read_hypotheses(path, expected):
@@ -243,7 +262,71 @@ def read_hypotheses(path, expected):
     return doc,expected
 
 
-def evaluate_hypotheses(consumer, characterizations, model_input):
+def _frozen_inventory(consumer, unit, char):
+    """Bind case and condition inventories to the original characterization.
+
+    Only a caller that independently replayed the native store has accredited
+    source bytes; this check does not make detached self-hashes attestations.
+    """
+    from fractions import Fraction
+    from ardrec.analytical import decode_projection
+    from ardrec.analytical_references import OBJECT_FORMAT, canonical as object_bytes
+    from ardrec.coordination import native_risk_integration as risk
+    sid = unit['service_scenario_id']
+    projection = decode_projection(canonical(unit['published_projection']))
+    need(projection.service_scenario_id == sid and projection.record_id == consumer['record_id']
+         and projection.execution_id == consumer['execution_id']
+         and projection.configuration_sha256 == consumer['configuration_sha256']
+         and projection.generation_index == consumer['generation'], 'A10_HYPOTHESIS_PROJECTION_CONTEXT')
+    ref = projection.frozen.characterization
+    obj = {'format':OBJECT_FORMAT, 'context':{'record_id':projection.record_id,
+           'execution_id':projection.execution_id,
+           'configuration_sha256':projection.configuration_sha256, 'generation_index':0},
+           'service_scenario_id':sid,'role':'characterization','reference':ref.reference,'payload':char}
+    need(type(char) is dict and char.get('source_sha256') == consumer['source_sha256']
+         and ref.sha256 == unit['role_pins']['characterization'] == hashlib.sha256(object_bytes(obj)).hexdigest(),
+         'A10_HYPOTHESIS_CHARACTERIZATION_PIN')
+    b, frozen = risk.baseline(char)
+    need(Fraction(frozen['initial_risk']) == projection.frozen.initial_risk
+         and Fraction(frozen['normalized_criticality']) == projection.frozen.normalized_criticality,
+         'A10_HYPOTHESIS_FROZEN_VALUES')
+    cases = {row['derived_case_id']:row for row in char['cases']}
+    native = {row['case_id']:row for row in unit['cases']}
+    order = char['case_order']
+    need(len(cases) == len(char['cases']) == len(native) == len(unit['cases']) == len(order)
+         and set(order) == set(cases) == set(native), 'A10_FROZEN_CASE_SCOPE')
+    counters = {row['derived_case_id']:row['confirmed_executions']
+                for row in unit['execution_counters']['cases']}
+    need(len(counters) == len(unit['execution_counters']['cases'])
+         and set(counters) <= set(cases), 'A10_FROZEN_COUNTER_SCOPE')
+    conditions = {}
+    for cid, case in cases.items():
+        binding = case['catalog_binding']
+        need(type(binding) is dict and binding['service_scenario_id'] == sid
+             and binding['derived_case_id'] == cid, 'A10_FROZEN_CATALOG_SCOPE')
+        conditions.setdefault(binding['condition_id'], []).append(cid)
+        row = native[cid]
+        need(all(row[k] == case[k] for k in ('required_cases','control_references')),
+             'A10_FROZEN_CASE_REFERENCES')
+        count, remaining, ceiling = counters.get(cid,0), row['remaining_declared_starts'], case['attempt_ceiling']
+        need(type(count) is int and type(remaining) is int and type(ceiling) is int
+             and 0 <= count <= ceiling and remaining == ceiling-count, 'A10_FROZEN_CASE_BUDGET')
+    need(type(unit['incorporated_case_executions']) is int
+         and sum(counters.values()) == unit['incorporated_case_executions'], 'A10_FROZEN_COUNTER_TOTAL')
+    expected = {key:sorted(value) for key,value in conditions.items()}
+    for name in ('evidence_conditions','objective_status'):
+        rows = unit[name]
+        observed = {row['condition_id']:row['related_cases'] for row in rows}
+        need(len(observed) == len(rows) and observed == expected, 'A10_FROZEN_CONDITION_SCOPE')
+    need(all(row['classification']=='ND' and row['vigencia']=='ND'
+             and row['active_revision'] is None and row['confirmed_contribution'] is None
+             for row in unit['evidence_conditions'])
+         and all(row['status']=='ND' and row['satisfied'] is None and row['active_revision'] is None
+                 for row in unit['objective_status']), 'A10_FROZEN_CONDITION_PROMOTION')
+    return b, cases, expected
+
+
+def evaluate_hypotheses(consumer, characterizations, model_input, *, _archive_inputs=None):
     """Explicit mathematical assumptions against the verified snapshot only.
 
     Reuse A7; never treat a hypothetical revision as a receipt or A6 admission.
@@ -255,8 +338,12 @@ def evaluate_hypotheses(consumer, characterizations, model_input):
     doc,expected=model_input
     need(type(doc) is dict and digest(doc)==pin(expected),'A10_HYPOTHESIS_PIN')
     need(set(doc)=={'schema','scope','consumer_sha256','models',*MODEL_CONTEXT}
-         and doc['schema']==MODEL_SCHEMA and doc['scope']=='MATHEMATICAL_HYPOTHESIS_ONLY',
+         and ((doc['schema']==MODEL_SCHEMA and doc['scope']=='MATHEMATICAL_HYPOTHESIS_ONLY')
+              or (doc['schema']==TRAJECTORY_SCHEMA and doc['scope']=='FROZEN_INVENTORY_MATHEMATICAL_TRAJECTORY_ONLY')),
          'A10_HYPOTHESIS_SCHEMA')
+    need(type(consumer) is dict and consumer.get('schema') == consumers.SCHEMA
+         and consumer.get('sha256') == digest({k:v for k,v in consumer.items() if k != 'sha256'}),
+         'A10_HYPOTHESIS_CONSUMER_PIN')
     need(all(doc[k]==consumer[k] for k in MODEL_CONTEXT)
          and doc['consumer_sha256']==consumer['sha256'],'A10_HYPOTHESIS_CONTEXT')
     need(consumer['native_semantics_verified'] is True and consumer['operational_authority'] is False
@@ -264,12 +351,45 @@ def evaluate_hypotheses(consumer, characterizations, model_input):
          and consumer['p8']=='NO-GO','A10_HYPOTHESIS_BOUNDARY')
     models=doc['models']; units={u['service_scenario_id']:u for u in consumer['services']}
     need(type(models) is dict and 0<len(models)<=len(units) and set(models)<=set(units)
+         and len(units)==len(consumer['services']) and type(characterizations) is dict
          and set(characterizations)==set(units),'A10_HYPOTHESIS_SERVICE_SCOPE')
+    inventories = {sid:_frozen_inventory(consumer, unit, characterizations[sid])
+                   for sid, unit in units.items()}
+    trajectory_mode = doc['schema'] == TRAJECTORY_SCHEMA
+    need(_archive_inputs is None or (trajectory_mode and type(_archive_inputs) is dict and not _archive_inputs),
+         'A10_MODEL_BATCH_REQUIRES_TRAJECTORY')
+    archive_inputs = {}
     rows=[]
     for sid in sorted(models):
-        unit=units[sid]; conditions=[c['condition_id'] for c in unit['evidence_conditions']]
-        need(conditions and len(conditions)==len(set(conditions)),'A10_HYPOTHESIS_CONDITIONS')
-        b,_=risk.baseline(characterizations[sid]);model=risk.hypothesis(b,sid,consumer['configuration_sha256'],conditions,models[sid])
+        unit=units[sid]; b, _, conditions = inventories[sid]
+        need(conditions,'A10_HYPOTHESIS_CONDITIONS')
+        if trajectory_mode:
+            from ardrec.coordination import integrated_analytical_cycle as cycle
+            from ardrec.evidence import evidence_revision
+            supplied = models[sid]
+            need(type(supplied) is dict and set(supplied)=={'steps'}
+                 and type(supplied['steps']) is list and 1 <= len(supplied['steps']) <= cycle.MAX_GENERATIONS,
+                 'A10_TRAJECTORY_SCHEMA')
+            sources = []
+            for step in supplied['steps']:
+                need(type(step) is dict and set(step)=={'revisions','selections'}, 'A10_TRAJECTORY_STEP')
+                sources.append({'scope':evidence_revision.SCOPE,'unit_id':sid,
+                    'configuration_sha256':consumer['configuration_sha256'],'baseline':b,
+                    'revisions':step['revisions'],'selections':step['selections']})
+            trajectory = cycle.evaluate_frozen(sources,digest(sources),sorted(conditions))
+            lo,hi=map(Fraction,risk.envelope(b)['rf_interval'])
+            for row in trajectory['generations']:
+                point = row['analysis']['recalibrated_risk']
+                need(point is None or lo<=Fraction(point)<=hi,'A10_HYPOTHESIS_INTERVAL')
+            need(trajectory['confirmed_rf'] is None and trajectory['operational_authority'] is False
+                 and trajectory['published_generation'] is None,'A10_HYPOTHESIS_PROMOTION')
+            if _archive_inputs is not None:
+                archive_inputs[sid] = (sources, sorted(conditions), trajectory['sha256'])
+            rows.append({'service_scenario_id':sid,'trajectory':trajectory,
+                         'rf_counterfactual':trajectory['generations'][-1]['analysis']['recalibrated_risk'],
+                         'confirmed_rf':None,'a6':'ND','closure':unit['closure'],'role_pins':unit['role_pins']})
+            continue
+        model=risk.hypothesis(b,sid,consumer['configuration_sha256'],sorted(conditions),models[sid])
         point=model['analysis']['recalibrated_risk']
         lo,hi=map(Fraction,risk.envelope(b)['rf_interval'])
         need(point is None or lo<=Fraction(point)<=hi,'A10_HYPOTHESIS_INTERVAL')
@@ -283,10 +403,433 @@ def evaluate_hypotheses(consumer, characterizations, model_input):
             'hypotheses_sha256':expected,'services':rows,'a6':'ND','confirmed_rf':None,
             'technical_truth_accredited':False,'physical_freshness_accredited':False,
             'operational_dispatch':False,'published_generation':None,'p8':'NO-GO'}
-    result['sha256']=digest(result);return result
+    if trajectory_mode:
+        result.update(schema=SCHEMA+'-hypothesis-trajectory-review-2',scope=doc['scope'])
+    need(len(canonical(result)) <= MAX_FILE-256,'A10_HYPOTHESIS_OUTPUT_SIZE')
+    result['sha256']=digest(result)
+    if _archive_inputs is not None:
+        _archive_inputs.update(archive_inputs)
+    return result
 
 
-def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,include_decision=False,model_input=None):
+# Reserved names opt in through the frozen A1 schema. No arbitrary external
+# environment, generic alias inference or positive technical assertion.
+_NATIVE_FIELDS = NATIVE_FIELDS
+
+
+def _native_rule_environment(schema, unit, consumer, rule_pin):
+    """Derive strictly named structural facts from the replayed native consumer.
+
+    A digest is a consistency check, not an attestation. This internal function
+    is reached by query only after locked replay and external pin verification.
+    """
+    from fractions import Fraction
+    from ardrec.state import Truth
+    names = sorted(n for n in schema if n.startswith('ardrec_native_'))
+    if not names:
+        return {}, []
+    need(all(n in _NATIVE_FIELDS and schema[n] == _NATIVE_FIELDS[n] for n in names),
+         'A10_NATIVE_RULE_FIELD_SCHEMA')
+    need(type(consumer) is dict and consumer.get('schema') == consumers.SCHEMA
+         and consumer.get('sha256') == digest({k:v for k,v in consumer.items() if k != 'sha256'})
+         and consumer['native_semantics_verified'] is True
+         and consumer['operational_authority'] is False
+         and consumer['technical_truth_accredited'] is False
+         and consumer['dispatch_allowed'] is False and consumer['p8'] == 'NO-GO',
+         'A10_NATIVE_RULE_CONSUMER')
+    sid = unit['service_scenario_id']
+    matches = [u for u in consumer['services'] if u['service_scenario_id'] == sid]
+    need(len(matches) == 1 and canonical(matches[0]) == canonical(unit),
+         'A10_NATIVE_RULE_UNIT')
+    from ardrec.analytical import decode_projection
+    projection = decode_projection(canonical(unit['published_projection']))
+    frozen = projection.frozen
+    need(type(frozen.initial_risk) is Fraction and type(frozen.normalized_criticality) is Fraction,
+         'A10_NATIVE_RULE_FROZEN_MAGNITUDE')
+    need(type(consumer['generation']) is int and consumer['generation'] >= 0
+         and type(unit['incorporated_case_executions']) is int
+         and unit['incorporated_case_executions'] >= 0
+         and type(consumer['pending_attempts']) is list
+         and type(consumer['unpublished_candidate']) is bool,
+         'A10_NATIVE_RULE_VALUE_TYPE')
+    values = {
+        'ardrec_native_confirmed_phase': (unit['confirmed_phase'], 'PUBLISHED_PROJECTION'),
+        'ardrec_native_candidate_phase': (unit['candidate_phase'], 'CURRENT_STATE'),
+        'ardrec_native_r0': (frozen.initial_risk, 'FROZEN_CHARACTERIZATION'),
+        'ardrec_native_cn': (frozen.normalized_criticality, 'FROZEN_CHARACTERIZATION'),
+        'ardrec_native_generation': (Fraction(consumer['generation']), 'PUBLISHED_GENERATION'),
+        'ardrec_native_incorporated_starts': (Fraction(unit['incorporated_case_executions']), 'EXECUTION_COUNTERS'),
+        'ardrec_native_no_pending_attempts': (Truth.FALSO if consumer['pending_attempts'] else Truth.VERDADERO, 'CURRENT_STATE'),
+        'ardrec_native_no_staged_change': (Truth.FALSO if consumer['unpublished_candidate'] else Truth.VERDADERO, 'CURRENT_STATE'),
+        'ardrec_native_technical_truth': (Truth.ND, 'TECHNICAL_TRUTH_UNACCREDITED'),
+        'ardrec_native_dispatch_allowed': (Truth.FALSO, 'DEV_NO_DISPATCH_BOUNDARY'),
+    }
+    env, records = {}, []
+    context = {k:consumer[k] for k in MODEL_CONTEXT}
+    for name in names:
+        value, source = values[name]
+        env[name] = value
+        record = {'name':name, 'domain':schema[name],
+                  'value':value.value if type(value) is Truth else str(value),
+                  'source':source, 'service_scenario_id':sid,
+                  'rule_source_sha256':rule_pin, 'consumer_sha256':consumer['sha256'],
+                  'context':context, 'role_pins':unit['role_pins'],
+                  'technical_truth_accredited':False, 'operational_authority':False}
+        records.append({**record, 'sha256':digest(record)})
+    return env, records
+
+
+def _configured_rule_replay(rules, unit, consumer=None):
+    """Evaluate the frozen A1 table without inventing technical field values."""
+    from ardrec.rules.kernel import A1Error
+    sid = unit['service_scenario_id']
+    source = parse(rules.source)
+    need(hashlib.sha256(rules.source).hexdigest() == rules.sha256,
+         'A10_CYCLE_RULE_SOURCE')
+    rows = [x for x in source['services'] if x['id'] == sid]
+    need(len(rows) == 1, 'A10_CYCLE_RULE_SERVICE')
+    declared = {r['id'] for r in rows[0]['rules']}
+    env, field_records = _native_rule_environment(source['fields'], unit, consumer, rules.sha256)
+    # Unknown nonreserved fields retain the original optional/required behavior.
+    try:
+        result = rules.evaluate_service(sid, env)
+        evaluations = {rid: value.value for rid, value in result.evaluations}
+        need(set(evaluations) == declared, 'A10_CYCLE_RULE_COVERAGE')
+        table = {'status': result.status.value, 'selected_rule': result.selected_rule,
+                 'selected_output': result.selected_output, 'evaluations': evaluations,
+                 'evaluation_error': None}
+    except A1Error as error:
+        if error.code != 'campo_obligatorio_ausente':
+            raise
+        table = {'status': 'ND', 'selected_rule': None, 'selected_output': None,
+                 'evaluations': {}, 'evaluation_error': error.code}
+    controls = []
+    for control in unit['control_status']:
+        rid = control['guard_rule_id']
+        need(rid in declared and control['guard_status'] == control['satisfaction'] == 'ND'
+             and control['ready'] is False and control['consumed'] is None,
+             'A10_CYCLE_CONTROL_BINDING')
+        controls.append({'control_id': control['control_id'], 'guard_rule_id': rid,
+                         'target_case_id': control['target_case_id'],
+                         'logical_rule_truth': table['evaluations'].get(rid, 'ND'),
+                         'technical_satisfaction': 'ND', 'ready': False, 'consumed': None})
+    out = {**table, 'rule_source_sha256': rules.sha256,
+            'unbound_fields': sorted(set(source['fields']) - set(env)), 'controls': controls,
+            'operational_authority': False}
+    if field_records:
+        out['native_field_bindings'] = field_records
+    return out
+
+
+def _configured_agenda(consumer, unit, char, rules, integrated):
+    """A3 evaluates frozen logical controls and dependencies, not permissions.
+
+    A counted start is not a completed prerequisite.  Native v1 has no
+    accredited completion or technical control satisfaction; both stay ND.
+    """
+    from ardrec.rules.kernel import evaluate
+    from ardrec.state import Truth
+    def conjunction(values):
+        facts = {f'f{i}':Truth(value) for i,value in enumerate(values)}
+        if len(facts) < 2:
+            return next(iter(facts.values()), Truth.VERDADERO).value
+        return evaluate({'op':'Y','args':[{'op':'CAMPO','nombre':k} for k in facts]},
+                        {k:'LOGICO' for k in facts},facts).value
+    _, cases, _ = _frozen_inventory(consumer,unit,char)
+    sid = unit['service_scenario_id']
+    need(integrated.sha256 == char['sources']['integrated_sha256'], 'A10_AGENDA_CONFIGURATION_PIN')
+    matches = [x for x in integrated.units if x.service_id == sid]
+    need(len(matches)==1, 'A10_AGENDA_UNIT')
+    configured = matches[0]
+    aliases = {row['declarative_case_id']:cid for cid,row in cases.items()}
+    need(len(aliases)==len(cases) and set(aliases)=={x[0] for x in configured.cases}, 'A10_AGENDA_ALIAS_SCOPE')
+    need(char['case_order']==[aliases[x] for x in configured.case_order]
+         and char['control_order']==list(configured.control_order), 'A10_AGENDA_ORDER')
+    for alias, ceiling, requires, refs in configured.cases:
+        row = cases[aliases[alias]]
+        need(row['attempt_ceiling']==ceiling and row['required_cases']==[aliases[x] for x in requires]
+             and row['control_references']==list(refs), 'A10_AGENDA_CASE_BINDING')
+    expected = {cid:(rule,aliases[target],prec,list(req)) for cid,rule,target,prec,req in configured.controls}
+    controls = {row['control_id']:row for row in unit['control_status']}
+    need(len(controls)==len(unit['control_status']) and set(controls)==set(expected), 'A10_AGENDA_CONTROL_SCOPE')
+    replay = _configured_rule_replay(rules,unit,consumer)
+    evaluated = {}
+    for cid in configured.control_order:
+        control = controls[cid]
+        rule,target,precedence,requires = expected[cid]
+        need((control['guard_rule_id'],control['target_case_id'],control['precedence'],control['required_controls'])
+             ==(rule,target,precedence,requires), 'A10_AGENDA_CONTROL_BINDING')
+        truth = replay['evaluations'].get(rule,'ND')
+        selected = ('VERDADERO' if replay['status']=='VERDADERO' and replay['selected_rule']==rule
+                    else 'ND' if replay['status']=='ND' else 'FALSO')
+        need(all(dep in evaluated for dep in requires),'A10_AGENDA_CONTROL_ORDER')
+        prerequisites = conjunction([controls[dep]['satisfaction'] for dep in requires])
+        logical = conjunction([truth, selected, prerequisites])
+        evaluated[cid] = {'control_id':cid,'guard_rule_id':rule,'declared_precedence':precedence,
+                          'required_controls':requires,'guard_truth':truth,'table_selection':selected,
+                          'prerequisite_satisfaction':prerequisites,'logical_gate':logical,
+                          'technical_satisfaction':'ND','consumed':None}
+    native = {row['case_id']:row for row in unit['cases']}
+    rows = {}
+    for cid in char['case_order']:
+        case = cases[cid]; row = native[cid]
+        dependencies = 'ND' if case['required_cases'] else 'VERDADERO'
+        refs = case['control_references']
+        logical_controls = conjunction([evaluated[x]['logical_gate'] for x in refs])
+        technical_controls = 'ND' if refs else 'VERDADERO'
+        facts = {'structural_readiness':'FALSO' if row['structural_blockers'] else 'VERDADERO',
+                 'required_case_completion':dependencies,'logical_controls':logical_controls,
+                 'technical_controls':technical_controls,'technical_eligibility':'ND'}
+        rows[cid] = {'case_id':cid,'declarative_case_id':case['declarative_case_id'],
+                     'required_cases':case['required_cases'],'control_references':refs,
+                     'facts':facts,'a3_readiness':conjunction(list(facts.values())),
+                     'operational_guard':conjunction([*facts.values(),'FALSO']),
+                     'remaining_declared_starts':row['remaining_declared_starts'],
+                     'eligible_for_a4':False,'dispatch_allowed':False}
+    return {'rule_replay':replay,'case_order':list(char['case_order']),
+            'control_order':list(configured.control_order),'controls':list(evaluated.values()),'cases':rows,
+            'characterization_sha256':unit['role_pins']['characterization'],
+            'integrated_sha256':integrated.sha256,'operational_authority':False}
+
+
+def _cycle_material(consumer, source, material_report, catalog):
+    """Join already replayed A5 counters, A6 provenance and byte manifests."""
+    from ardrec.evidence import native_support_integrity as supports
+    units = {u['service_scenario_id']: u for u in consumer['services']}
+    need(len(units) == len(consumer['services']), 'A10_CYCLE_SERVICE_DUPLICATE')
+    _, bindings = provenance.validate_catalog(catalog, source['catalog_sha256'])
+    attempts = {}
+    for row in source['attempts']:
+        aid = row['attempt_id']
+        key = (row['service_scenario_id'], row['derived_case_id'])
+        need(aid not in attempts and key in bindings and key[0] in units,
+             'A10_CYCLE_ATTEMPT_SCOPE')
+        need(row['classification'] == 'ND' and row['technical_truth_accredited'] is False
+             and (row['condition_id'] is None or row['condition_id'] == bindings[key]['condition_id']),
+             'A10_CYCLE_ATTEMPT_BOUNDARY')
+        attempts[aid] = row
+    incorporated = set()
+    for sid, unit in units.items():
+        for case in unit['execution_counters']['cases']:
+            for receipt in case['receipts']:
+                aid = receipt['attempt_id']; row = attempts.get(aid)
+                need(row is not None and aid not in incorporated
+                     and row['service_scenario_id'] == sid
+                     and row['derived_case_id'] == case['derived_case_id']
+                     and row['request_sha256'] == receipt['request_sha256']
+                     and row['report_sha256'] == receipt['report_sha256']
+                     and row['incorporation_event'] == receipt['event_reference']
+                     and row['incorporation_generation'] == receipt['generation_index']
+                     and (receipt['start_status'] == 'NO_INICIADO') ==
+                         (row['status'] == 'VERIFIED_NON_START'),
+                     'A10_CYCLE_RECEIPT_BINDING')
+                incorporated.add(aid)
+    need(incorporated == {aid for aid, row in attempts.items()
+                          if row['incorporation_generation'] is not None},
+         'A10_CYCLE_RECEIPT_COVERAGE')
+    need(all(aid in consumer['pending_attempts'] for aid, row in attempts.items()
+             if row['incorporation_generation'] is None), 'A10_CYCLE_PENDING_SCOPE')
+    expected = supports.expected_supports(source)
+    support_index = supports.validate_manifest(material_report['support_manifest'],
+        material_report['support_manifest_sha256'], source, expected)
+    pm = material_report['parameter_manifest']
+    need(digest(pm) == material_report['parameter_manifest_sha256']
+         and pm['provenance_sha256'] == source['sha256']
+         and pm['catalog_sha256'] == source['catalog_sha256'], 'A10_CYCLE_PARAMETER_PIN')
+    pairs = set()
+    for row in pm['entries']:
+        aid = row['attempt_id']; native = attempts.get(aid)
+        need(native is not None and aid not in pairs and native['documentary_link_verified'] is True
+             and row['native_provenance_row_sha256'] == digest(native)
+             and row['effective_parameters_reference'] == native['effective_parameters_reference'],
+             'A10_CYCLE_PARAMETER_BINDING')
+        binding = bindings[native['service_scenario_id'], native['derived_case_id']]
+        need(row['declared_parameters_reference'] == binding['parameters_reference']
+             and row['profile_reference'] == binding['profile_reference'], 'A10_CYCLE_PARAMETER_CONTEXT')
+        pairs.add(aid)
+    need(len(support_index) == material_report['content_bound_supports']
+         and len(pairs) == material_report['content_bound_parameter_pairs'],
+         'A10_CYCLE_MATERIAL_COUNTS')
+    declared_by_attempt, verified_by_attempt = {}, {}
+    for aid, ref in expected:
+        declared_by_attempt.setdefault(aid, []).append(ref)
+    for aid, ref in support_index:
+        verified_by_attempt.setdefault(aid, []).append(ref)
+    rows = []
+    for aid, row in sorted(attempts.items()):
+        declared = sorted(declared_by_attempt.get(aid, ()))
+        verified = sorted(verified_by_attempt.get(aid, ()))
+        rows.append({'attempt_id': aid, 'service_scenario_id': row['service_scenario_id'],
+                     'derived_case_id': row['derived_case_id'], 'condition_id': row['condition_id'],
+                     'receipt_generation': row['incorporation_generation'], 'receipt_status': row['status'],
+                     'declared_supports': declared, 'content_verified_supports': verified,
+                     'missing_supports': sorted(set(declared) - set(verified)),
+                     'parameter_pair_content_verified': aid in pairs,
+                     'technical_classification': 'ND', 'confirmed_contribution': None})
+    return rows
+
+
+def _retained_selection(consumer, decision):
+    """Run A4 over every verified frozen case, never an invented empty set."""
+    from ardrec.selection import greedy_development as selection
+    need(decision['sha256'] == digest({k:v for k,v in decision.items() if k != 'sha256'})
+         and decision['consumer_sha256'] == consumer['sha256'], 'A10_A4_DECISION_PIN')
+    units = {u['service_scenario_id']:u for u in consumer['services']}
+    expected = {(sid,r['case_id']):r for sid,u in units.items() for r in u['cases']}
+    seen = set(); candidates = []
+    for row in decision['rows']:
+        sid,cid = row['service_scenario_id'],row['case_id']
+        key = sid,cid
+        need(key in expected and key not in seen,'A10_A4_CASE_SCOPE')
+        seen.add(key)
+        unit = units[sid]; native = expected[key]
+        agenda = decision['configured_agenda'][sid]
+        configured = agenda['cases'][cid]
+        need(row['a3_guard'] == configured['operational_guard'] == 'FALSO'
+             and row['a4_eligible'] is False and row['priority'] is None
+             and row['a5_new_reservation'] is False and configured['dispatch_allowed'] is False,
+             'A10_A4_CASE_PROMOTION')
+        need(row['confirmed_phase'] == unit['confirmed_phase']
+             and row['candidate_phase'] == unit['candidate_phase']
+             and row['structural_blockers'] == native['structural_blockers']
+             and row['remaining_declared_starts'] == native['remaining_declared_starts']
+             == configured['remaining_declared_starts'], 'A10_A4_CASE_BINDING')
+        counters = {r['derived_case_id']:r['confirmed_executions'] for r in unit['execution_counters']['cases']}
+        count = counters.get(cid,0); remaining = row['remaining_declared_starts']
+        need(type(count) is int and type(remaining) is int and count >= 0 and remaining >= 0,
+             'A10_A4_BUDGET')
+        # Control ordering is not the case precedence (thesis levels 1–4).
+        # Native v1 has no accredited case precedence field; preserve ND.
+        prec = None
+        candidates.append({'service':sid,'case':cid,'priority':None,'precedence':prec,
+                           'service_state':unit['confirmed_phase'],
+                           'case_state':'BLOQUEADO' if native['structural_blockers'] else 'PENDIENTE',
+                           'guard':False,'executions':count,'limit':count+remaining})
+    need(seen == set(expected),'A10_A4_INCOMPLETE_AGENDA')
+    result = selection.select_projected(candidates,consumer['sha256'],retained=True)
+    selection.verify_projected_selection(result,candidates,consumer['sha256'],retained=True)
+    need(result['selected'] is None and result['eligible_count']==0,'A10_CYCLE_A4_PROMOTION')
+    return result
+
+
+def _retained_recovery(state, consumer, action, *, checkpoint=None):
+    """A5/A9 recovery classification from the validated journal state only.
+
+    No new reservation, status query, incorporation, or publication is made.
+    """
+    from ardrec.persistence import codec
+    from ardrec.state import InvocationPhase
+    need(codec.digest(codec.canonical(codec.pack(state))) == consumer['current_state_sha256']
+         and state.confirmed.generation == consumer['generation']
+         and state.confirmed.record_id == consumer['record_id']
+         and state.execution_id == consumer['execution_id']
+         and state.confirmed.configuration_sha256 == consumer['configuration_sha256'],
+         'A10_A5_STATE_PIN')
+    pending = [a for a in state.attempts if a.pending]
+    ids = [a.identity['attempt_id'] for a in pending]
+    staged = state.services != state.confirmed.services
+    need(len(ids)<=1 and ids == consumer['pending_attempts']
+         and staged == consumer['unpublished_candidate'], 'A10_A5_PENDING_SCOPE')
+    if state.invocation is not InvocationPhase.EN_CURSO:
+        expected = 'INVOCATION_ENDED'
+    elif pending:
+        expected = 'INCORPORATE_RESULT' if pending[0].technical_resolved else 'RECONCILE_ATTEMPT'
+    else:
+        expected = 'PUBLISH_CANDIDATE' if staged else 'NONE'
+    if checkpoint is not None:
+        need(checkpoint['sha256']==digest({k:v for k,v in checkpoint.items() if k!='sha256'})
+             and checkpoint['consumer_sha256']==consumer['sha256']
+             and all(checkpoint[k]==consumer[k] for k in MODEL_CONTEXT)
+             and checkpoint['structural_action']==action
+             and checkpoint['attempt_id']==(ids[0] if ids else None)
+             and checkpoint['new_execution_authorized'] is False
+             and checkpoint['operational_dispatch'] is False, 'A10_A5_CHECKPOINT_CONTEXT')
+        if action == 'RECONCILE_QUERY_INCOMPLETE':
+            need(checkpoint['next_action']=='QUERY_INCOMPLETE' and bool(ids)
+                 and checkpoint['open_query_sha256'] is not None, 'A10_A5_OPEN_QUERY')
+            expected = action
+    need(action == expected,'A10_A5_RECOVERY_ACTION')
+    row = None
+    if pending:
+        a = pending[0]; req = a.identity
+        row = {'attempt_id':req['attempt_id'],'scope':req['scope'],
+               'service_scenario_id':req['service_scenario_id'],'request_sha256':hashlib.sha256(a.request).hexdigest(),
+               'report_sha256':hashlib.sha256(a.reports[-1].message).hexdigest() if a.reports else None,
+               'attempt_phase':a.phase.value,'technical_resolved':a.technical_resolved,
+               'incorporated':False,'repeat_allowed':False}
+    result = {'schema':SCHEMA+'-recovery-contract-1','consumer_sha256':consumer['sha256'],
+              'state_sha256':consumer['current_state_sha256'],'generation':consumer['generation'],
+              'action':expected,'pending_attempt':row,'unpublished_candidate':staged,
+              'new_reservation':False,'new_publication':False,'dispatch_allowed':False,'p8':'NO-GO'}
+    if checkpoint is not None:
+        result.update(schema=SCHEMA+'-recovery-contract-2', reconciliation=checkpoint)
+    return {**result,'sha256':digest(result)}
+
+
+def _review_retained_cycle(consumer, source, material_report, history, analysis,
+                           sources, decision, recovery_action, recovery_contract):
+    """One read-only path through the existing native analytical components.
+
+    This is not a dispatcher or an A9 writer. Inputs are internal products of
+    the same private-copy replay, not a public admission/authorization API.
+    """
+    from ardrec.stopping import ordinary_closure
+    need(all(history[k] == consumer[k] for k in MODEL_CONTEXT if k != 'current_state_sha256'),
+         'A10_CYCLE_HISTORY_CONTEXT')
+    need(history['sha256'] == digest({k:v for k,v in history.items() if k != 'sha256'}),
+         'A10_CYCLE_HISTORY_PIN')
+    need(decision['consumer_sha256'] == consumer['sha256'] and decision['eligible_count'] == 0
+         and decision['selected'] is None and decision['operational_dispatch'] is False,
+         'A10_CYCLE_DECISION_BOUNDARY')
+    a4 = _retained_selection(consumer, decision)
+    need(recovery_contract['consumer_sha256']==consumer['sha256']
+         and recovery_contract['action']==recovery_action
+         and recovery_contract['sha256']==digest({k:v for k,v in recovery_contract.items() if k!='sha256'}),
+         'A10_A5_RECOVERY_PIN')
+    rows = _cycle_material(consumer, source, material_report, sources['catalog'])
+    last = history['generations'][-1]
+    projections = {r['projection']['service_scenario_id']: r for r in last['projections']}
+    need(len(projections) == len(last['projections']) and set(projections) == set(analysis)
+         and last['generation'] == consumer['generation']
+         and last['snapshot_sha256'] == consumer['snapshot_sha256'], 'A10_CYCLE_LAST_GENERATION')
+    result_units = []
+    for unit in consumer['services']:
+        sid = unit['service_scenario_id']; projection = projections[sid]
+        need(canonical(projection['projection']) == canonical(unit['published_projection'])
+             and projection['technical_risk_accredited'] is False
+             and projection['eligible_convergence_sample'] is False, 'A10_CYCLE_PROJECTION_BINDING')
+        closure = unit['closure']; ordinary_closure.verify(closure)
+        window = closure['window']; recovered = history['convergence']
+        need(all(window[k] == recovered[k] for k in ('epsilon','required_variations','variations'))
+             and closure['candidate_transition'] is None and closure['applied_transition'] is None
+             and analysis[sid]['rf_candidate'] is None and analysis[sid]['confirmed_rf'] is None,
+             'A10_CYCLE_A7_A8_BOUNDARY')
+        result_units.append({'service_scenario_id': sid,
+            'a1': decision['configured_agenda'][sid]['rule_replay'],
+            'a2_characterization_sha256': unit['role_pins']['characterization'],
+            'a3_dispatch_allowed': False,
+            'a5_incorporated_case_executions': unit['incorporated_case_executions'],
+            'a6_attempts': [r for r in rows if r['service_scenario_id'] == sid],
+            'a7_rf_candidate': None, 'a7_confirmed_rf': None,
+            'a8_closure_sha256': closure['sha256'],
+            'a9_projection_sha256': projection['projection_sha256']})
+    body = {'schema': SCHEMA+'-analytical-cycle-3', 'scope': 'RETAINED_READ_ONLY_NOT_OPERATIONAL_ACCEPTANCE',
+            **{k:consumer[k] for k in MODEL_CONTEXT}, 'consumer_sha256': consumer['sha256'],
+            'provenance_sha256': source['sha256'], 'receipt_material_sha256': material_report['sha256'],
+            'history_sha256': history['sha256'], 'decision_sha256': decision['sha256'],
+            'a4': a4, 'a5_recovery': recovery_contract, 'services': result_units, 'recovery_action': recovery_action,
+            'pending_attempts': list(consumer['pending_attempts']),
+            'unpublished_candidate': consumer['unpublished_candidate'],
+            'a5_new_reservation': False, 'a9_new_publication': False,
+            'technical_truth_accredited': False, 'operational_dispatch': False,
+            'confirmed_rf': None, 'p8': 'NO-GO'}
+    return {**body, 'sha256': digest(body)}
+
+
+def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,include_decision=False,model_input=None,include_history=False,include_cycle=False,_archive_inputs=None):
+    need(type(include_cycle) is bool, 'A10_CYCLE_OPTION')
+    if include_cycle:
+        include_analysis = include_history = include_decision = True
     need(os.geteuid()!=0,'A10_ROOT_FORBIDDEN')
     root=private_dir(root); bundle_path=Path(bundle_path)
     raw=read_private(bundle_path,2*1024*1024)
@@ -313,8 +856,18 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                 with DurableStore.open(store_path,record_id=cat['record_id'],configuration_sha256=cat['configuration_sha256'],
                     expected_head=kw['expected_head'],analytical_archive=archive,semantic_sources=sources,
                     expected_semantic_source_sha256=pins['source_sha256']) as s:
-                    need(s.recovery_action=='NONE','A10_RECOVERY_REQUIRES_REVIEW')
+                    recovery_action = s.recovery_action
+                    need(recovery_action == 'NONE' or (include_cycle and recovery_action in {
+                        'RECONCILE_ATTEMPT','RECONCILE_QUERY_INCOMPLETE','INCORPORATE_RESULT','PUBLISH_CANDIDATE','INVOCATION_ENDED'}),
+                        'A10_RECOVERY_REQUIRES_REVIEW')
                     v=consumers.consume(s,expected_head=pins['head_sha256'],expected_snapshot=pins['snapshot_sha256'],expected_source=pins['source_sha256'])
+                    need(v['sha256']==pins['consumer_sha256'], 'A10_REPORT_PINS')
+                    recovery_contract = None
+                    if include_cycle:
+                        from ardrec.coordination.native_risk_integration import _native_recovery_checkpoint
+                        checkpoint = _native_recovery_checkpoint(s, v)
+                        recovery_contract = _retained_recovery(s.state,v,recovery_action,checkpoint=checkpoint)
+                    history = s.analytical_history() if include_history else None
                     analysis = {}; hypothesis_report=None; characterizations={}
                     if include_analysis or model_input is not None:
                         from ardrec.analytical_references import decode
@@ -334,7 +887,7 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                         need(set(analysis)=={u['service_scenario_id'] for u in v['services']},
                              'A10_ANALYSIS_SCOPE')
                         if model_input is not None:
-                            hypothesis_report=evaluate_hypotheses(v,characterizations,model_input)
+                            hypothesis_report=evaluate_hypotheses(v,characterizations,model_input, _archive_inputs=_archive_inputs)
             p=provenance.build(store_path,**kw)
             m=receipts.build(store_path,provenance_kwargs=kw,support_root=clone/DIRS[2],parameter_root=clone/DIRS[3])
             need(v['sha256']==pins['consumer_sha256'] and p['sha256']==pins['provenance_sha256'] and m['sha256']==pins['receipt_material_sha256'],'A10_REPORT_PINS')
@@ -356,21 +909,33 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                     'services':units,'attempts':attempts,'content_bound_supports':m['content_bound_supports'],
                     'content_bound_parameter_pairs':m['content_bound_parameter_pairs'],
                     'a6':'ND','confirmed_rf':None,'operational_dispatch':False,'physical_observations':0,'p8':'NO-GO',
-                    'recovery_action':'NONE','original_content_unchanged':True,'live_freshness_accredited':False}
+                    'recovery_action':recovery_action,'original_content_unchanged':True,'live_freshness_accredited':False}
             if include_analysis:
                 report['schema']=SCHEMA+'-analysis'
                 report['analysis_scope']='CONDITIONAL_MATHEMATICAL_ENVELOPE_ONLY'
                 for u in units:
                     u['conditional_analysis']=analysis[u['service_scenario_id']]
+            if include_history:
+                need(all(history[k]==report[k] for k in ('record_id','execution_id','configuration_sha256',
+                    'generation','head_sha256','snapshot_sha256','source_sha256')), 'A10_HISTORY_CONTEXT')
+                report['schema']+='-history'
+                report['analytical_history']=history
             if prepared is not None:
                 report['schema']+='-prepared'
                 report['preparation']=correlate_plan(report,prepared)
             if include_decision:
                 report['schema']+='-decision'
-                report['decision_review']=decision_review(v,pins['consumer_sha256'])
+                report['decision_review']=decision_review(v,pins['consumer_sha256'],
+                    sources=sources if include_cycle else None,
+                    characterizations=characterizations if include_cycle else None)
             if model_input is not None:
                 report['schema']+='-hypothesis'
                 report['hypothesis_review']=hypothesis_report
+            if include_cycle:
+                report['schema']+='-cycle'
+                report['analytical_cycle']=_review_retained_cycle(v,p,m,history,analysis,sources,
+                    report['decision_review'],recovery_action,recovery_contract)
+                need(len(canonical(report)) <= MAX_FILE-256, 'A10_CYCLE_OUTPUT_SIZE')
             report['sha256']=digest(report);return report
     finally: os.umask(old_umask)
 
@@ -384,6 +949,10 @@ def render(report):
             lines.append('  ENVOLVENTE_CONDICIONAL_NO_ESTIMACION='+json.dumps(
                 u['conditional_analysis']['conditional_envelope']['rf_interval'],separators=(',',':')))
         lines.append(f"  EJECUCIONES={u['incorporated_case_executions']} RECIBOS={u['incorporated_receipt_count']} A6=ND RF_CONFIRMADO=ND")
+    if 'analytical_cycle' in report:
+        lines.append('CICLO_ANALITICO='+json.dumps(report['analytical_cycle'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
+    if 'analytical_history' in report:
+        lines.append('HISTORIA_ANALITICA='+json.dumps(report['analytical_history'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
     if 'preparation' in report:
         lines.append('PREPARACION='+json.dumps(report['preparation'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
     if 'decision_review' in report:
@@ -413,7 +982,7 @@ def run_tui(report):
         for row in rows: print(json.dumps(row,ensure_ascii=True,sort_keys=True,separators=(',',':')))
 
 
-def export_query(root,bundle_path,expected,destination,*,prepared=None,include_decision=False,model_input=None):
+def export_query(root,bundle_path,expected,destination,*,prepared=None,include_decision=False,model_input=None,include_history=False,include_cycle=False):
     """Persist the verified analysis in a separate private file, never overwrite.
 
     An interrupted/failed export preserves pending material; never retry in place.
@@ -427,7 +996,7 @@ def export_query(root,bundle_path,expected,destination,*,prepared=None,include_d
          and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json',destination.name) is not None,
          'A10_EXPORT_PATH')
     need(not destination.exists() and not destination.is_symlink(),'A10_EXPORT_EXISTS')
-    report=query(root,bundle_path,expected,include_analysis=True,prepared=prepared,include_decision=include_decision,model_input=model_input)
+    report=query(root,bundle_path,expected,include_analysis=True,prepared=prepared,include_decision=include_decision,model_input=model_input,include_history=include_history,include_cycle=include_cycle)
     raw=canonical(report)
     need(0<len(raw)<=MAX_FILE,'A10_EXPORT_SIZE')
     # Stage complete bytes on the same filesystem, before exposing the final name.
@@ -458,6 +1027,154 @@ def export_query(root,bundle_path,expected,destination,*,prepared=None,include_d
     return report
 
 
+def archive_model_batch(root, bundle_path, expected, model_input, destination, *, expected_commit=None):
+    """Explicit model archive operation; ordinary query remains read-only."""
+    from ardrec.coordination import integrated_analytical_cycle as cycle
+    root = private_dir(root)
+    destination = Path(destination)
+    parent = private_dir(destination.parent)
+    bundle_path = Path(bundle_path)
+    need(destination.is_absolute() and destination == parent / destination.name
+         and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', destination.name) is not None
+         and not destination.is_relative_to(root) and not root.is_relative_to(destination)
+         and not bundle_path.resolve().is_relative_to(destination), 'A10_MODEL_ARCHIVE_PATH')
+    need(type(model_input) is tuple and len(model_input) == 2 and type(model_input[0]) is dict
+         and model_input[0].get('schema') == TRAJECTORY_SCHEMA,
+         'A10_MODEL_BATCH_REQUIRES_TRAJECTORY')
+    raw = read_private(bundle_path, 2*1024*1024)
+    need(hashlib.sha256(raw).hexdigest() == pin(expected), 'A10_BUNDLE_PIN')
+    bundle = parse(raw)
+    inputs = {}
+    report = query(root, bundle_path, expected, include_cycle=True, model_input=model_input,
+                   _archive_inputs=inputs)
+    context = {**{key:report[key] for key in MODEL_CONTEXT},
+               'consumer_sha256':report['consumer_sha256'], 'input_sha256':expected,
+               'hypotheses_sha256':model_input[1], 'query_sha256':report['sha256']}
+    def verify_sources():
+        need(scan(root) == bundle['files'] and read_private(bundle_path, 2*1024*1024) == raw
+             and digest(model_input[0]) == model_input[1], 'A10_MODEL_BATCH_SOURCE_DRIFT')
+    verify_sources()
+    if expected_commit is None:
+        result = cycle.persist_model_batch(destination, context, inputs, before_commit=verify_sources)
+    else:
+        result = cycle.recover_model_batch(destination, context, inputs, pin(expected_commit))
+    verify_sources()
+    return result
+
+
+def advance_retained_recovery(root, bundle_path, expected, destination, *, expected_checkpoint):
+    """Explicit local A10 successor; original retained bundle stays read-only.
+
+    Only the existing exhausted-budget writer may mutate the private copy.
+    A final bundle is exposed after complete independent successor replay.
+    Interrupted destinations are retained for inspection, never overwritten.
+    """
+    from ardrec.coordination.native_risk_integration import advance_native_recovery
+    root = private_dir(root)
+    bundle_path = Path(bundle_path)
+    destination = Path(destination)
+    parent = private_dir(destination.parent)
+    need(os.geteuid() != 0, 'A10_ROOT_FORBIDDEN')
+    need(destination.is_absolute() and destination == parent / destination.name
+         and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', destination.name) is not None
+         and not destination.is_relative_to(root) and not root.is_relative_to(destination)
+         and not bundle_path.resolve().is_relative_to(destination), 'A10_RECOVERY_DESTINATION')
+    need(not destination.exists() and not destination.is_symlink(), 'A10_RECOVERY_DESTINATION_EXISTS')
+    pin(expected_checkpoint)
+    raw = read_private(bundle_path, 2*1024*1024)
+    need(hashlib.sha256(raw).hexdigest() == pin(expected), 'A10_BUNDLE_PIN')
+    previous = query(root, bundle_path, expected, include_cycle=True)
+    checkpoint = previous['analytical_cycle']['a5_recovery']['reconciliation']
+    need(checkpoint['sha256'] == expected_checkpoint, 'A10_RECOVERY_CHECKPOINT_PIN')
+    need(checkpoint['next_action'] == 'BUDGET_EXHAUSTED', 'A10_RECOVERY_NOT_EXHAUSTED')
+    bundle = parse(raw)
+    sources = rebuild(bundle['sources']); cat = sources['catalog']; pins = bundle['pins']
+    def unchanged():
+        need(scan(root) == bundle['files'] and read_private(bundle_path, 2*1024*1024) == raw,
+             'A10_RECOVERY_SOURCE_DRIFT')
+    def sync_dir(path):
+        fd = os.open(path, os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+    def write_new(path, data):
+        fd = os.open(path, os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, 'wb') as out:
+            out.write(data); out.flush(); os.fsync(out.fileno())
+        need(read_private(path) == data, 'A10_RECOVERY_WRITEBACK')
+    unchanged()
+    old_umask = os.umask(0o077)
+    try:
+        destination.mkdir(mode=0o700)
+        sync_dir(parent)
+        need(scan(root, destination) == bundle['files'] and scan(destination) == bundle['files'],
+             'A10_RECOVERY_COPY_INVENTORY')
+        unchanged()
+        store_path = destination/'native-store'; archive_path = destination/'native-archive'
+        with AnalyticalArchive(archive_path) as archive:
+            with DurableStore.open(store_path, record_id=cat['record_id'],
+                  configuration_sha256=cat['configuration_sha256'], expected_head=pins['head_sha256'],
+                  analytical_archive=archive, semantic_sources=sources,
+                  expected_semantic_source_sha256=pins['source_sha256']) as store:
+                action = advance_native_recovery(store, expected_checkpoint_sha256=expected_checkpoint,
+                    expected_head=pins['head_sha256'], expected_snapshot=pins['snapshot_sha256'],
+                    expected_source=pins['source_sha256'], expected_consumer_sha256=pins['consumer_sha256'])
+                successor_pins = dict(head_sha256=store.head_sha256,
+                    snapshot_sha256=store.analytical_snapshot_sha256, source_sha256=store.analytical_source_sha256)
+                successor = consumers.consume(store, expected_head=successor_pins['head_sha256'],
+                    expected_snapshot=successor_pins['snapshot_sha256'], expected_source=successor_pins['source_sha256'])
+        kw = dict(catalog=cat, expected_catalog_sha256=sources['expected_catalog_sha256'],
+             expected_head=successor_pins['head_sha256'], archive_path=archive_path,
+             expected_snapshot=successor_pins['snapshot_sha256'], semantic_sources=sources,
+             expected_semantic_source_sha256=successor_pins['source_sha256'])
+        pr = provenance.build(store_path, **kw)
+        material = receipts.build(store_path, provenance_kwargs=kw,
+            support_root=destination/DIRS[2], parameter_root=destination/DIRS[3])
+        successor_pins.update(consumer_sha256=successor['sha256'],
+            provenance_sha256=pr['sha256'], receipt_material_sha256=material['sha256'])
+        inventory = scan(destination)
+        immutable = lambda files: {k:v for k,v in files.items() if not k.startswith('native-store/')}
+        need(immutable(inventory) == immutable(bundle['files']), 'A10_RECOVERY_MATERIAL_DRIFT')
+        new_raw = canonical({**bundle, 'pins':successor_pins, 'files':inventory})
+        need(len(new_raw) <= 2*1024*1024, 'A10_RECOVERY_BUNDLE_SIZE')
+        new_pin = hashlib.sha256(new_raw).hexdigest()
+        pending = destination/'bundle.pending.json'
+        write_new(pending, new_raw)
+        reproduced = query(destination, pending, new_pin, include_cycle=True)
+        recovered = reproduced['analytical_cycle']['a5_recovery']['reconciliation']
+        need(recovered == action['checkpoint'] and recovered['next_action'] == 'INVOCATION_ENDED'
+             and reproduced['generation'] == previous['generation']
+             and reproduced['snapshot_sha256'] == previous['snapshot_sha256']
+             and reproduced['source_sha256'] == previous['source_sha256']
+             and reproduced['pending_attempts'] == previous['pending_attempts']
+             and reproduced['head_sha256'] != previous['head_sha256'], 'A10_RECOVERY_SUCCESSOR')
+        receipt = {'schema':SCHEMA+'-recovery-successor-1', 'input_sha256':expected,
+            'input_report_sha256':previous['sha256'], 'bundle_sha256':new_pin,
+            'successor_report_sha256':reproduced['sha256'], 'action':action,
+            'source_preserved':True, 'operational_dispatch':False, 'confirmed_rf':None, 'p8':'NO-GO'}
+        receipt['sha256'] = digest(receipt)
+        receipt_path = destination/'recovery-receipt.json'
+        receipt_raw = canonical(receipt)
+        write_new(receipt_path, receipt_raw)
+        for relative in inventory:
+            fd = os.open(destination/relative, os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+            try: os.fsync(fd)
+            finally: os.close(fd)
+        for folder, _, _ in os.walk(destination, topdown=False):
+            sync_dir(Path(folder))
+        unchanged()
+        need(scan(destination) == inventory and read_private(pending, 2*1024*1024) == new_raw
+             and read_private(receipt_path) == receipt_raw, 'A10_RECOVERY_OUTPUT_DRIFT')
+        final = destination/'bundle.json'
+        os.link(pending, final, follow_symlinks=False)
+        pending.unlink()
+        sync_dir(destination); sync_dir(parent)
+        need(read_private(final, 2*1024*1024) == new_raw and read_private(receipt_path) == receipt_raw,
+             'A10_RECOVERY_FINAL_READBACK')
+        return receipt
+    finally:
+        os.umask(old_umask)
+
+
 def main(argv=None):
     ap=argparse.ArgumentParser(description='A10 / consulta de copia nativa DEV fijada; no despacho')
     ap.add_argument('--root',type=Path);ap.add_argument('--bundle',type=Path);ap.add_argument('--sha256')
@@ -465,7 +1182,14 @@ def main(argv=None):
     mode=ap.add_mutually_exclusive_group(required=True);mode.add_argument('--json',action='store_true');mode.add_argument('--texto',action='store_true');mode.add_argument('--tui',action='store_true')
     mode.add_argument('--exportar',type=Path,help='archivo JSON nuevo en directorio privado separado')
     mode.add_argument('--preparacion',action='store_true',help='preparacion documental, sin reserva ni despacho')
+    mode.add_argument('--archivar-modelo',type=Path,help='commit atomico de trayectorias hipoteticas; no HEAD operativo')
+    mode.add_argument('--recuperar-modelo',type=Path,help='recuperacion por huella externa de commit matematico')
+    mode.add_argument('--avanzar-recuperacion',type=Path,help='detencion DEV por presupuesto agotado en copia sucesora privada; no despacho')
+    ap.add_argument('--checkpoint-sha256')
+    ap.add_argument('--recibo-modelo-sha256')
     ap.add_argument('--analisis',action='store_true',help='envolvente matematica condicional, nunca Rf confirmado')
+    ap.add_argument('--historial',action='store_true',help='historia analitica desde generaciones inmutables; sin despacho')
+    ap.add_argument('--ciclo-analitico',action='store_true',help='replay integrado de solo lectura, incluidos bloqueos recuperables; no despacho')
     ap.add_argument('--decision',action='store_true',help='abstencion A3-A5 retenida, sin reserva ni despacho')
     ap.add_argument('--hipotesis',type=Path);ap.add_argument('--hipotesis-sha256')
     a=ap.parse_args(argv)
@@ -475,16 +1199,34 @@ def main(argv=None):
         prepared=read_plan_context(*args) if args[0] is not None else None
         need((a.hipotesis is None)==(a.hipotesis_sha256 is None),'A10_HYPOTHESIS_ARGUMENTS')
         model_input=read_hypotheses(a.hipotesis,a.hipotesis_sha256) if a.hipotesis is not None else None
+        need(not a.ciclo_analitico or not (a.preparacion or a.tui), 'A10_CYCLE_MODE')
+        need((a.recibo_modelo_sha256 is not None) == (a.recuperar_modelo is not None), 'A10_MODEL_BATCH_PIN_ARGUMENT')
+        need((a.checkpoint_sha256 is not None) == (a.avanzar_recuperacion is not None), 'A10_RECOVERY_PIN_ARGUMENT')
+        if a.avanzar_recuperacion is not None:
+            need(prepared is None and model_input is None and not (a.decision or a.historial or a.analisis or a.ciclo_analitico)
+                 and all(x is not None for x in (a.root,a.bundle,a.sha256)), 'A10_RECOVERY_MODE')
+            receipt = advance_retained_recovery(a.root,a.bundle,a.sha256,a.avanzar_recuperacion,
+                                                expected_checkpoint=a.checkpoint_sha256)
+            print(canonical(receipt).decode('ascii'));return 0
         if a.preparacion:
-            need(prepared is not None and all(x is None for x in (a.root,a.bundle,a.sha256)) and not a.analisis and not a.decision and model_input is None,'A10_PREPARATION_ARGUMENTS')
+            need(prepared is not None and all(x is None for x in (a.root,a.bundle,a.sha256)) and not a.analisis and not a.decision and not a.historial and model_input is None,'A10_PREPARATION_ARGUMENTS')
             print(canonical(preparation(prepared)).decode('utf-8'));return 0
         need(all(x is not None for x in (a.root,a.bundle,a.sha256)),'A10_QUERY_ARGUMENTS')
+        archive_mode = a.archivar_modelo is not None or a.recuperar_modelo is not None
+        if archive_mode:
+            need(prepared is None and not (a.decision or a.historial or a.analisis or a.ciclo_analitico), 'A10_MODEL_BATCH_MODE')
+            if a.hipotesis is not None:
+                destination = (a.archivar_modelo or a.recuperar_modelo).resolve()
+                need(not a.hipotesis.resolve().is_relative_to(destination), 'A10_MODEL_ARCHIVE_PATH')
+            receipt = archive_model_batch(a.root,a.bundle,a.sha256,model_input,
+                a.archivar_modelo or a.recuperar_modelo, expected_commit=a.recibo_modelo_sha256)
+            print(canonical(receipt).decode('ascii'));return 0
         if a.exportar is not None:
-            r=export_query(a.root,a.bundle,a.sha256,a.exportar,prepared=prepared,include_decision=a.decision,model_input=model_input)
+            r=export_query(a.root,a.bundle,a.sha256,a.exportar,prepared=prepared,include_decision=a.decision,model_input=model_input,include_history=a.historial,include_cycle=a.ciclo_analitico)
             print('A10_EXPORT_SHA256='+hashlib.sha256(canonical(r)).hexdigest())
             print('A10_EXPORT_REPORT_SHA256='+r['sha256'])
             return 0
-        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis,prepared=prepared,include_decision=a.decision,model_input=model_input)
+        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis,prepared=prepared,include_decision=a.decision,model_input=model_input,include_history=a.historial,include_cycle=a.ciclo_analitico)
         if a.json: sys.stdout.buffer.write(canonical(r)+b'\n')
         elif a.tui: run_tui(r)
         else: sys.stdout.write(render(r))
