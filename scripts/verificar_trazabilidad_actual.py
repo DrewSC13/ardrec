@@ -74,7 +74,9 @@ R287_ARCHIVE_PATH = "src/ardrec/persistence/analytical_archive.py"
 R287_ARCHIVE_BASE_SHA256 = "0b0fd6050930541cd3d871d6e11f20b0a95b33ec2996a975aa0b6867e024b189"
 R287_ARCHIVE_REVIEWED_SHA256 = "99e3e14ed6459f4c20d2754c2fd1eb8bfda86a9bc1081e6b155ee025fd54ce98"
 # R334 extends readback; the original R26 and R287 pins remain historical.
-R287_ARCHIVE_CURRENT_SHA256 = "cc290728ec11d0cbf66a509f7d4c4e5da45787dcf3f9965da1fb377a63686c1c"
+R334_ARCHIVE_REVIEWED_SHA256 = "cc290728ec11d0cbf66a509f7d4c4e5da45787dcf3f9965da1fb377a63686c1c"
+# AL-06-0085: the reviewed native model batch extends the archive.
+R287_ARCHIVE_CURRENT_SHA256 = "5b8a61052b24d25ec18f0a85ed8c7df676a6fc9a23053a8224f6d8f0bdaec167"
 R287_TEST_MODULE = "test_r287_archive_identity"
 R287_TEST_PATH = "tests/unit/test_r287_archive_identity.py"
 R287_TEST_SHA256 = "d804565098604bbe31717a06cfe81de0b37d2005dbed0943d9a80ae341268000"
@@ -283,7 +285,9 @@ def reviewed_source_digest(path, historical_digest):
     if path == R287_ARCHIVE_PATH:
         require(historical_digest == R287_ARCHIVE_BASE_SHA256,
                 "Huella histórica R287 alterada")
-        return AL06_0085_CURRENT_SHA256[R287_ARCHIVE_PATH]
+        require(R287_ARCHIVE_CURRENT_SHA256 == AL06_0085_CURRENT_SHA256[R287_ARCHIVE_PATH],
+                "Huella vigente R287 inconsistente con AL-06-0085")
+        return R287_ARCHIVE_CURRENT_SHA256
     return historical_digest
 
 
