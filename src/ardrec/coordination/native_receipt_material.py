@@ -96,20 +96,27 @@ def build(store_path, *, provenance_kwargs, support_root, parameter_root):
     kw = deepcopy(provenance_kwargs)
     source = provenance.build(store_path, **kw)
     catalog = kw['catalog']
-    sm, pe, status = _inventory(source, catalog, support_root, parameter_root)
-    sr = material.build(store_path, support_root=support_root, manifest=sm,
-                        expected_manifest_sha256=digest(sm), provenance_kwargs=kw)
-    pm = {'schema': parameters.MANIFEST, **{k: source[k] for k in parameters.CONTEXT},
-          'provenance_sha256': source['sha256'], 'support_report_sha256': sr['sha256'],
-          'catalog_sha256': source['catalog_sha256'], 'entries': pe}
-    pr = parameters._evaluate(source, sr, catalog, pm, digest(pm), parameter_root)
-    need(pr['parameter_pairs_verified'] == len(pe) and sr['verified_supports'] == len(sm['entries']),
-         'MATERIAL_DISAPPEARED')
+    # A compound review needs one independent source replay on each side of
+    # all byte reads, not nested complete journal replays for each subreport.
+    # Keep both content readbacks and the exact report equality check.
+    try:
+        sm, pe, status = _inventory(source, catalog, support_root, parameter_root)
+        support_args = dict(support_root=support_root, manifest=sm,
+                            expected_manifest_sha256=digest(sm))
+        sr = material._evaluate(source, **support_args)
+        pm = {'schema': parameters.MANIFEST, **{k: source[k] for k in parameters.CONTEXT},
+              'provenance_sha256': source['sha256'], 'support_report_sha256': sr['sha256'],
+              'catalog_sha256': source['catalog_sha256'], 'entries': pe}
+        pr = parameters._evaluate(source, sr, catalog, pm, digest(pm), parameter_root)
+        need(pr['parameter_pairs_verified'] == len(pe) and sr['verified_supports'] == len(sm['entries']),
+             'MATERIAL_DISAPPEARED')
+        need(canonical([sm, pe, status]) == canonical(_inventory(source, catalog, support_root, parameter_root)),
+             'MATERIAL_REPLAY')
+        need(canonical(sr) == canonical(material._evaluate(source, **support_args)), 'SUPPORT_REPLAY')
+    except material.SupportContentRejected:
+        need(provenance.verify(source, source['sha256'], store_path, **kw), 'SOURCE_REPLAY')
+        raise
     need(provenance.verify(source, source['sha256'], store_path, **kw), 'SOURCE_REPLAY')
-    need(canonical([sm, pe, status]) == canonical(_inventory(source, catalog, support_root, parameter_root)),
-         'MATERIAL_REPLAY')
-    need(material.verify(sr, sr['sha256'], store_path, support_root=support_root,
-                         manifest=sm, expected_manifest_sha256=digest(sm), provenance_kwargs=kw), 'SUPPORT_REPLAY')
     out = {'schema': SCHEMA, 'scope': 'NATIVE_CONTENT_REFERENCES_ONLY',
            **{k: source[k] for k in parameters.CONTEXT}, 'provenance_sha256': source['sha256'],
            'support_manifest': sm, 'support_manifest_sha256': digest(sm),

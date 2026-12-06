@@ -1,0 +1,80 @@
+{
+  "format": "ardrec-al06-native-semantic-lineage-1",
+  "increment": "AL-06-0073",
+  "scope": "NON_PROMOTING_SEVEN_LOAD_SEMANTIC_CONSISTENCY_AND_GENERATION_LINEAGE",
+  "base": {
+    "commit": "7a51366162a49d23285da83ac42e92f8604a41cd",
+    "tree": "c8cd83650b4fb6e29dab6b36169921b1d5197054",
+    "source_bundle_sha256": "e2dadfc5f4164ce47385900a33bd80b6d511c66121297ed8e624510213d1788a"
+  },
+  "thesis": {
+    "sha256": "443471c49a0acd743582ec7dbad7f726690c84895ffc16a6fc2157573fcf099e",
+    "diagram_figures": "3.4-3.32 (algoritmos A1-A10); 3.33 (fronteras de recuperación)",
+    "chapter": "III",
+    "section": "3.6"
+  },
+  "roles": [
+    "characterization",
+    "evidence_repository",
+    "execution_counters",
+    "objective_status",
+    "history",
+    "convergence_window",
+    "pending_controls"
+  ],
+  "implementation": {
+    "status": "IMPLEMENTED_PENDING_PROMETHEUS",
+    "files": [
+      "src/ardrec/coordination/native_analytical_semantics.py",
+      "src/ardrec/coordination/native_analytical_contract.py",
+      "src/ardrec/persistence/__init__.py",
+      "lab/tests/test_al06_native_semantic_lineage.py"
+    ],
+    "properties": [
+      "source-bound cross-role validation",
+      "exact counter replay",
+      "receipt-derived evidence and history",
+      "frozen characterization",
+      "objective and control cross-binding",
+      "A8 window constants and ND boundary",
+      "successor generation lineage",
+      "append-only incorporated receipts",
+      "nondecreasing counters",
+      "historical semantic replay before accepting a new generation"
+    ]
+  },
+  "preliminary_tests": {
+    "python": "3.13.5",
+    "passed": 79,
+    "failed": 0,
+    "groups": {
+      "test_al06_native_semantic_lineage": 5,
+      "test_al06_native_semantics": 26,
+      "test_al06_native_consumers": 16,
+      "test_al06_native_risk_integration": 14,
+      "test_al06_semantic_publication": 18
+    }
+  },
+  "target_validation": {
+    "environment": "Prometheus Python 3.14.7",
+    "status": "PENDING"
+  },
+  "authority_boundary": {
+    "technical_truth_accredited": false,
+    "physical_freshness_accredited": false,
+    "operational_dispatch": false,
+    "confirmed_rf": null,
+    "p8": "NO-GO",
+    "physical_operations": 0
+  },
+  "not_closed": [
+    "AL-06 full acceptance",
+    "AL-07",
+    "AL-04-R01/R02/R03",
+    "A1-A10 integrated acceptance",
+    "P7",
+    "P8",
+    "pilot",
+    "experiment"
+  ]
+}

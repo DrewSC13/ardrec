@@ -124,6 +124,45 @@ jobs:
           print("AL06_NATIVE_SEMANTICS=26/26")
           PYAL06N
 
+      - name: AL-06 semantic lineage and strict replay / Linaje y reproduccion estricta
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06S'
+          import unittest
+          for pattern, expected in (("test_al06_native_semantic_lineage.py", 5),
+                                    ("test_al06_semantic_replay_strict.py", 8),
+                                    ("test_al06_native_history.py", 9),
+                                    ("test_al06_documentary_lineage.py", 10),
+                                    ("test_al06_native_convergence.py", 9),
+                                    ("test_al06_retained_cycle.py", 11),
+                                    ("test_al06_compound_material_replay.py", 5),
+                                    ("test_al06_native_rule_binding.py", 7),
+                                    ("test_al06_frozen_calculation.py", 10),
+                                    ("test_al06_frozen_agenda.py", 10),
+                                    ("test_al06_frozen_trajectory.py", 11),
+                                    ("test_al06_frozen_archive.py", 8),
+                                    ("test_al06_model_batch.py", 11),
+                                    ("test_al06_retained_selection.py", 9),
+                                    ("test_al06_structural_commit.py", 8),
+                                    ("test_al06_native_recovery_checkpoint.py", 9),
+                                    ("test_al06_recovery_successor.py", 6),
+                                    ("test_al06_vertical_acceptance.py", 1),
+                                    ("test_al06_candidate_contract.py", 11),
+                                    ("test_al06_attested_candidate.py", 11),
+                                    ("test_al06_attested_transaction.py", 9),
+                                    ("test_al07_assessment_contract.py", 11),
+                                    ("test_al07_numeric_transition.py", 8),
+                                    ("test_al07_semantic_successor.py", 10)):
+              loader = unittest.TestLoader()
+              suite = loader.discover("lab/tests", pattern=pattern)
+              if loader.errors or suite.countTestCases() != expected:
+                  raise SystemExit(pattern + "_DISCOVERY_FAIL")
+              result = unittest.TextTestRunner(verbosity=2).run(suite)
+              if (not result.wasSuccessful() or result.testsRun != expected
+                      or result.skipped or result.expectedFailures or result.unexpectedSuccesses):
+                  raise SystemExit(pattern + "_FAIL")
+          print("AL06_SEMANTIC_REPLAY=207/207")
+          PYAL06S
+
       - name: AL-06 native transactional publication / Publicacion semantica transaccional
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06T'

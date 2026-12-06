@@ -109,6 +109,7 @@ def convergence(events):
     )
 
     seen = {}
+    risks_by_projection = {}
 
     variations = []
 
@@ -177,6 +178,15 @@ def convergence(events):
             continue
 
         seen[event_id] = dict(event)
+
+        # A content identity cannot acquire a different numeric value later,
+        # including after a reset or an intervening projection. A genuine
+        # return to an earlier projection with the same risk remains valid.
+        if risk is not None:
+            if projection in risks_by_projection:
+                need(risks_by_projection[projection] == risk,
+                     "RISK_CHANGED_WITHOUT_PROJECTION_CHANGE")
+            risks_by_projection[projection] = risk
 
         # Reset takes precedence over calculating
         # a new variation on the same event.

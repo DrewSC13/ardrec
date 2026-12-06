@@ -62,6 +62,9 @@ def envelope(b):
 
 
 def hypothesis(b, sid, config, conditions, supplied):
+    need(type(conditions) in (list, tuple) and 0 < len(conditions) <= 128
+         and all(type(c) is str for c in conditions)
+         and len(set(conditions)) == len(conditions), 'AL06_A7_MODEL_CONDITION_SCOPE')
     need(type(supplied) is dict and set(supplied) == {'revisions','selections'}, 'AL06_A7_MODEL_SCHEMA')
     revisions = supplied['revisions']
     need(type(revisions) is list and all(type(r) is dict for r in revisions), 'AL06_A7_MODEL_REVISIONS')
@@ -76,8 +79,98 @@ def hypothesis(b, sid, config, conditions, supplied):
     return result
 
 
+# A documentary review has no authority to resolve technical controls.
+# This cross-check is independent of the lifecycle's self-declared hashes.
+_RECEIPT_FIELDS = ('service_scenario_id', 'condition_id', 'derived_case_id',
+    'attempt_id', 'incorporation_event', 'incorporation_generation',
+    'request_sha256', 'report_sha256')
+_REVISION_FIELDS = (*_RECEIPT_FIELDS, 'family_id', 'variant')
+
+
+def _documentary_lineage(unit, conditions, native_rows, generation, max_age):
+    """Bind every documentary revision to the native receipt and frozen case.
+
+    Call only with source-replayed rows from a locked store. The result is
+    documentary coverage, never a technical objective or a resolved control.
+    """
+    need(type(generation) is int and generation >= 0 and
+         type(max_age) is int and 0 <= max_age <= lifecycle.MAX_AGE,
+         'AL06_LINEAGE_AGE_DOMAIN')
+    sid = unit['service_scenario_id']
+    source = {r['attempt_id']: r for r in native_rows
+              if r['service_scenario_id'] == sid and r['documentary_link_verified'] is True}
+    need(len(source) == sum(r['service_scenario_id'] == sid and
+         r['documentary_link_verified'] is True for r in native_rows),
+         'AL06_LINEAGE_DUPLICATE_NATIVE')
+    cases = {r['case_id']: r for r in unit['cases']}
+    objectives = {r['condition_id']: r for r in unit['objective_status']}
+    seen, revisions, coverage, by_case = set(), set(), [], {}
+    need(len(objectives) == len(unit['objective_status']) and
+         len(conditions) == len(objectives) and
+         {r['condition_id'] for r in conditions} == set(objectives),
+         'AL06_LINEAGE_OBJECTIVES')
+    for condition in conditions:
+        cid = condition['condition_id']
+        objective = objectives[cid]
+        related = condition['related_cases']
+        need(related == objective['related_cases'] and len(related) == len(set(related))
+             and set(related) <= set(cases), 'AL06_LINEAGE_CASES')
+        need(objective['status'] == 'ND' and objective['satisfied'] is None and
+             objective['active_revision'] is None and condition['service_scenario_id'] == sid and
+             condition['active_technical_revision'] is None and
+             condition['technical_classification'] == condition['physical_vigencia'] == 'ND' and
+             condition['confirmed_contribution'] is None, 'AL06_LINEAGE_TECHNICAL_BOUNDARY')
+        ordered = condition['revisions']
+        need(ordered == sorted(ordered, key=lambda r: (r['incorporation_generation'], r['attempt_id'])),
+             'AL06_LINEAGE_ORDER')
+        for revision in ordered:
+            aid = revision['attempt_id']
+            need(aid in source and aid not in seen, 'AL06_LINEAGE_RECEIPT_SCOPE')
+            original = source[aid]
+            need(all(revision[k] == original[k] for k in _RECEIPT_FIELDS) and
+                 revision['condition_id'] == cid and revision['derived_case_id'] in related,
+                 'AL06_LINEAGE_RECEIPT_IDENTITY')
+            origin = revision['incorporation_generation']
+            need(type(origin) is int and 0 <= origin <= generation and
+                 type(revision['generation_age']) is int and revision['generation_age'] == generation-origin and
+                 revision['documentary_age_status'] == ('WITHIN_POLICY' if generation-origin <= max_age else 'EXPIRED'),
+                 'AL06_LINEAGE_REVISION_AGE')
+            for key in ('receipt_sha256', 'revision_sha256', 'material_sha256'):
+                fingerprint(revision[key])
+            need(revision['receipt_sha256'] == digest({k:revision[k] for k in _REVISION_FIELDS}),
+                 'AL06_LINEAGE_RECEIPT_PIN')
+            need(revision['revision_sha256'] not in revisions and
+                 revision['technical_classification'] == revision['physical_vigencia'] == 'ND' and
+                 revision['confirmed_contribution'] is None, 'AL06_LINEAGE_REVISION_BOUNDARY')
+            seen.add(aid); revisions.add(revision['revision_sha256'])
+        replay = lifecycle._select(ordered)
+        need(all(canonical(condition[k]) == canonical(v) for k,v in replay.items()),
+             'AL06_LINEAGE_SELECTION')
+        for case in related:
+            need(case not in by_case, 'AL06_LINEAGE_CASE_CONDITION_DUPLICATE')
+            by_case[case] = cid
+        coverage.append({'condition_id':cid, 'related_cases':list(related),
+            'documentary_decision':replay['decision'],
+            'active_documentary_revision':replay['active_documentary_revision'],
+            'receipt_count':len(ordered), 'technical_objective':'ND', 'physical_vigencia':'ND'})
+    need(seen == set(source) and set(by_case) == set(cases), 'AL06_LINEAGE_COVERAGE')
+    controls = []
+    for row in unit['control_status']:
+        target = row['target_case_id']
+        need(target in by_case and row['guard_status'] == row['satisfaction'] == 'ND' and
+             row['consumed'] is None and row['ready'] is False, 'AL06_LINEAGE_CONTROL_BOUNDARY')
+        controls.append({'control_id':row['control_id'], 'target_case_id':target,
+            'condition_id':by_case[target], 'guard_status':'ND', 'satisfaction':'ND',
+            'consumed':None, 'ready':False})
+    return {'conditions':coverage, 'controls':controls, 'linked_receipts':len(seen),
+        'documentary_selected_conditions':sum(r['documentary_decision']=='DOCUMENTARY_SELECTED' for r in coverage),
+        'condition_count':len(coverage), 'technical_objectives_confirmed':0,
+        'technical_controls_resolved':0, 'technical_truth_accredited':False}
+
+
 def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
-          hypotheses=None, expected_hypotheses_sha256=None):
+          hypotheses=None, expected_hypotheses_sha256=None, include_lineage=False):
+    need(type(include_lineage) is bool, 'AL06_LINEAGE_OPTION')
     fingerprint(expected_lifecycle_sha256)
     kwargs = deepcopy(lifecycle_kwargs)
     native = kwargs['chain_kwargs']['family_kwargs']['support_kwargs']['provenance_kwargs']
@@ -123,6 +216,13 @@ def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
             needed = {(u['service_scenario_id'],r['condition_id']) for u in consumer['services']
                       for r in u['evidence_conditions']}
             need(set(groups)==needed, 'AL06_A7_CONDITION_INVENTORY')
+            from ardrec.evidence import native_evidence_provenance as provenance
+            _, bindings = provenance.validate_catalog(catalog, native['expected_catalog_sha256'])
+            history = store.reconciliation_history if store.temporal_status == 'PASS' else ()
+            # Reuse the actual journal producer. Do not infer receipt eligibility
+            # from the documentary report or from opaque caller declarations.
+            native_rows = [provenance.attempt_provenance(attempt, bindings, history=history)
+                           for attempt in store.state.attempts if attempt.identity['scope'] == 'attempt']
             rows = []
             for unit in consumer['services']:
                 sid = unit['service_scenario_id']
@@ -132,6 +232,8 @@ def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
                 by_condition = {r['condition_id']:r for r in unit['evidence_conditions']}
                 need(all(r['related_cases']==by_condition[r['condition_id']]['related_cases'] for r in conditions),
                      'AL06_A7_CASE_BINDING')
+                lineage = _documentary_lineage(unit, conditions, native_rows,
+                    consumer['generation'], a6['policy']['max_generation_age'])
                 review = None if sid not in scenarios else hypothesis(b,sid,catalog['configuration_sha256'],
                     [r['condition_id'] for r in conditions],scenarios[sid])
                 closure_args = deepcopy(unit['closure']['inputs'])
@@ -149,6 +251,8 @@ def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
                     'hypothetical_model':review,'a6':'ND','confirmed_rf':None,
                     'confirmed_phase':unit['confirmed_phase'],'incorporated_case_executions':unit['incorporated_case_executions'],
                     'documentary_blocker':blocked,'closure':closure,'dispatch_allowed':False})
+                if include_lineage:
+                    rows[-1]['documentary_lineage'] = lineage
             need(consumers.consume(store, **pins)==consumer, 'AL06_A7_NATIVE_CHANGED')
     # Re-read documentary support after releasing the native session; this is
     # reproducibility, not an independent physical freshness certificate.
@@ -159,6 +263,8 @@ def build(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256,
               'hypotheses_sha256':expected_hypotheses_sha256,'services':rows,
               'technical_truth_accredited':False,'physical_vigencia_accredited':False,
               'operational_dispatch':False,'published_generation':None,'experimental_admitted':0,'p8':'NO-GO'}
+    if include_lineage:
+        report['schema'] += '-lineage'
     report['sha256'] = digest(report)
     return report
 
@@ -169,6 +275,117 @@ def verify(report, expected_report_sha256, store_path, **kwargs):
          digest({k:v for k,v in report.items() if k!='sha256'})==expected_report_sha256,'AL06_A7_REPORT_PIN')
     need(canonical(report)==canonical(build(store_path, **kwargs)), 'AL06_A7_REPLAY')
     return True
+
+
+def _native_recovery_checkpoint(store, consumer):
+    """Detailed A10 decision from the same locked, already replayed native store.
+
+    A structural recovery hint is not the full reconciliation decision. Retain
+    the query budget, pending result and immutable identities, not message bytes.
+    """
+    from hashlib import sha256
+    from ardrec.persistence import codec
+    from ardrec.reconciliation import inspect_recovery
+    need(type(store) is DurableStore and
+         store.analytical_validation == 'native_semantics_v1', 'AL06_RECOVERY_STORE')
+    need(consumer['sha256'] == digest({k:v for k,v in consumer.items() if k != 'sha256'}),
+         'AL06_RECOVERY_CONSUMER_PIN')
+    state = store.state
+    state_pin = codec.digest(codec.canonical(codec.pack(state)))
+    def same_context():
+        return (store.head_sha256 == consumer['head_sha256'] and
+                store.analytical_snapshot_sha256 == consumer['snapshot_sha256'] and
+                store.analytical_source_sha256 == consumer['source_sha256'] and
+                state_pin == consumer['current_state_sha256'] and
+                store.state == state)
+    need(same_context() and state.confirmed.generation == consumer['generation'] and
+         state.confirmed.record_id == consumer['record_id'] and
+         state.confirmed.configuration_sha256 == consumer['configuration_sha256'] and
+         state.execution_id == consumer['execution_id'], 'AL06_RECOVERY_CONTEXT')
+    decision = inspect_recovery(store)
+    coarse = store.recovery_action
+    pending = list(state.pending_attempts)
+    need(pending == consumer['pending_attempts'] and len(pending) <= 1 and
+         decision.attempt_id == (pending[0] if pending else None) and
+         decision.new_execution_authorized is False, 'AL06_RECOVERY_ATTEMPT')
+    actions = {'NONE': {'NONE'}, 'PUBLISH_CANDIDATE': {'PUBLISH_CANDIDATE'},
+               'INVOCATION_ENDED': {'INVOCATION_ENDED'},
+               'TEMPORAL_REVIEW_REQUIRED': {'TEMPORAL_REVIEW_REQUIRED'},
+               'RECONCILE_QUERY_INCOMPLETE': {'QUERY_INCOMPLETE'},
+               'RECONCILE_ATTEMPT': {'QUERY_REQUIRED', 'RESULT_REQUIRED', 'BUDGET_EXHAUSTED'},
+               'INCORPORATE_RESULT': {'READY_FOR_VALIDATION', 'RESULT_REQUIRED',
+                                      'QUERY_REQUIRED', 'BUDGET_EXHAUSTED'}}
+    need(decision.action in actions.get(coarse, set()), 'AL06_RECOVERY_DECISION')
+    used, limit = decision.queries_used, decision.query_limit
+    need(type(used) is int and used >= 0 and
+         ((limit is None and used == 0) or
+          (type(limit) is int and 0 < limit and 0 < used <= limit)),
+         'AL06_RECOVERY_BUDGET')
+    exhausted = decision.action == 'BUDGET_EXHAUSTED'
+    need(not exhausted or (limit is not None and used == limit and
+         decision.open_query is None), 'AL06_RECOVERY_EXHAUSTION')
+    result = {'schema':'ardrec-al06-native-recovery-checkpoint-1',
+              **{k:consumer[k] for k in ('record_id','execution_id','configuration_sha256',
+                  'generation','head_sha256','snapshot_sha256','source_sha256','current_state_sha256')},
+              'consumer_sha256':consumer['sha256'], 'structural_action':coarse,
+              'next_action':decision.action, 'attempt_id':decision.attempt_id,
+              'queries_used':used, 'query_limit':limit,
+              'queries_remaining':None if limit is None else limit-used,
+              'open_query_sha256':None if decision.open_query is None else sha256(decision.open_query).hexdigest(),
+              'full_result_sha256':None if decision.result is None else sha256(decision.result).hexdigest(),
+              'invocation':state.invocation.value, 'terminal_reason':state.invocation_reason_reference,
+              'technical_truth_accredited':False, 'new_execution_authorized':False,
+              'operational_dispatch':False, 'confirmed_rf':None, 'p8':'NO-GO'}
+    need(same_context() and inspect_recovery(store) == decision and
+         store.recovery_action == coarse, 'AL06_RECOVERY_CHANGED')
+    return {**result, 'sha256':digest(result)}
+
+
+def native_recovery_checkpoint(store, *, expected_head, expected_snapshot,
+                               expected_source, expected_consumer_sha256):
+    """Read-only checkpoint; no query or invocation mutation."""
+    fingerprint(expected_consumer_sha256)
+    consumer = consumers.consume(store, expected_head=expected_head,
+                    expected_snapshot=expected_snapshot, expected_source=expected_source)
+    need(consumer['sha256'] == expected_consumer_sha256, 'AL06_RECOVERY_CONSUMER_PIN')
+    return _native_recovery_checkpoint(store, consumer)
+
+
+def advance_native_recovery(store, *, expected_checkpoint_sha256, expected_head,
+                            expected_snapshot, expected_source, expected_consumer_sha256):
+    """Explicit, pinned A10 exhaustion action, never reserve/dispatch/publish.
+
+    Only a current, independently replayed exhausted budget can terminate the
+    invocation. A retained query never calls this writer. Recover a lost ack by
+    reopening and obtaining a fresh checkpoint, not repeating the old action.
+    """
+    from ardrec.reconciliation import advance_invocation_recovery
+    from ardrec.state import InvocationPhase
+    fingerprint(expected_checkpoint_sha256)
+    before = native_recovery_checkpoint(store, expected_head=expected_head,
+             expected_snapshot=expected_snapshot, expected_source=expected_source,
+             expected_consumer_sha256=expected_consumer_sha256)
+    need(before['sha256'] == expected_checkpoint_sha256, 'AL06_RECOVERY_CHECKPOINT_PIN')
+    need(before['next_action'] == 'BUDGET_EXHAUSTED', 'AL06_RECOVERY_NOT_EXHAUSTED')
+    state = store.state
+    history = store.reconciliation_history
+    ended = advance_invocation_recovery(store)
+    after = store.state
+    need(ended.action == 'INVOCATION_ENDED' and after.invocation is InvocationPhase.DETENIDA and
+         after.invocation_reason_reference == 'A10-BUDGET-'+expected_head and
+         after.confirmed == state.confirmed and after.services == state.services and
+         after.attempts == state.attempts and store.reconciliation_history == history and
+         store.analytical_snapshot_sha256 == expected_snapshot and
+         store.analytical_source_sha256 == expected_source, 'AL06_RECOVERY_TERMINAL_INVARIANT')
+    current = consumers.consume(store, expected_head=store.head_sha256,
+                    expected_snapshot=expected_snapshot, expected_source=expected_source)
+    checkpoint = _native_recovery_checkpoint(store, current)
+    result = {'schema':'ardrec-al06-native-recovery-terminal-1',
+              'previous_checkpoint_sha256':expected_checkpoint_sha256,
+              'previous_head_sha256':expected_head,'checkpoint':checkpoint,
+              'generation_unchanged':True,'new_publication':False,
+              'new_execution_authorized':False,'operational_dispatch':False,'p8':'NO-GO'}
+    return {**result, 'sha256':digest(result)}
 
 
 def publish_reviewed_preparation(store_path, *, report, expected_report_sha256,
@@ -235,7 +452,11 @@ def publish_reviewed_preparation(store_path, *, report, expected_report_sha256,
             need(pin == expected_candidate_sha256, 'AL06_A9_ARCHIVE_PIN')
             need(consumers.consume(store, **pins) == current and
                  store.preview_analytical_semantics(**args) == candidate, 'AL06_A9_CANDIDATE_CHANGED')
-            store.publish_analytical_semantics(**args, snapshot_sha256=pin)
+            store.publish_analytical_semantics(**args, snapshot_sha256=pin,
+                                               expected_head=pins['expected_head'])
+            proof = store.recover_structural_publication(**args, snapshot_sha256=pin,
+                        expected_previous_head=pins['expected_head'], expected_source=candidate.source_sha256)
+            need(proof['state_sha256'] == candidate.state_sha256, 'AL06_A9_PUBLICATION_READBACK')
             confirmed = store.state
             need(confirmed.confirmed.generation == g+1 and event in confirmed.confirmed.incorporated_events and
                  store.analytical_snapshot_sha256 == pin and not confirmed.attempts and
@@ -363,7 +584,11 @@ def publish_reviewed_result(store_path, *, report, expected_report_sha256,
             need(consumers.consume(store, **pins) == current and
                  store.preview_analytical_semantics(**args) == candidate and
                  inspect_recovery(store) == decision, 'AL06_RESULT_CHANGED')
-            store.publish_analytical_semantics(**args, snapshot_sha256=pin)
+            store.publish_analytical_semantics(**args, snapshot_sha256=pin,
+                                               expected_head=pins['expected_head'])
+            proof = store.recover_structural_publication(**args, snapshot_sha256=pin,
+                        expected_previous_head=pins['expected_head'], expected_source=candidate.source_sha256)
+            need(proof['state_sha256'] == candidate.state_sha256, 'AL06_A9_PUBLICATION_READBACK')
             confirmed = store.state
             incorporated = [a for a in confirmed.attempts if a.identity['attempt_id'] == req['attempt_id']]
             need(len(incorporated) == 1 and incorporated[0].incorporation is not None and

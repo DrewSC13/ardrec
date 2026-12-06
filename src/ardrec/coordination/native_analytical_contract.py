@@ -244,6 +244,8 @@ def build_candidate(state, **sources):
     candidate = Candidate(projections, manifest, tuple(sorted(objects.items())), resolved,
                           snapshot_pin, source_pin, state_pin, complete)
     check_execution_counters(candidate, state)
+    from ardrec.coordination import native_analytical_semantics as semantics
+    semantics.validate_candidate(candidate, state)
     return candidate
 
 
@@ -287,4 +289,6 @@ def verify_successor(previous, current):
     for old, new in zip(previous.projections, current.projections, strict=True):
         check_frozen_compatibility(old, new)
         need(new.generation_index == old.generation_index + 1, 'AL06_NATIVE_GENERATION_SUCCESSOR')
+    from ardrec.coordination import native_analytical_semantics as semantics
+    semantics.validate_successor(previous, current)
     return True

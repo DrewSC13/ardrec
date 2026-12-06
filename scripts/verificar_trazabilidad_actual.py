@@ -74,7 +74,9 @@ R287_ARCHIVE_PATH = "src/ardrec/persistence/analytical_archive.py"
 R287_ARCHIVE_BASE_SHA256 = "0b0fd6050930541cd3d871d6e11f20b0a95b33ec2996a975aa0b6867e024b189"
 R287_ARCHIVE_REVIEWED_SHA256 = "99e3e14ed6459f4c20d2754c2fd1eb8bfda86a9bc1081e6b155ee025fd54ce98"
 # R334 extends readback; the original R26 and R287 pins remain historical.
-R287_ARCHIVE_CURRENT_SHA256 = "cc290728ec11d0cbf66a509f7d4c4e5da45787dcf3f9965da1fb377a63686c1c"
+R334_ARCHIVE_REVIEWED_SHA256 = "cc290728ec11d0cbf66a509f7d4c4e5da45787dcf3f9965da1fb377a63686c1c"
+# AL-06-0085: the reviewed native model batch extends the archive.
+R287_ARCHIVE_CURRENT_SHA256 = "5b8a61052b24d25ec18f0a85ed8c7df676a6fc9a23053a8224f6d8f0bdaec167"
 R287_TEST_MODULE = "test_r287_archive_identity"
 R287_TEST_PATH = "tests/unit/test_r287_archive_identity.py"
 R287_TEST_SHA256 = "d804565098604bbe31717a06cfe81de0b37d2005dbed0943d9a80ae341268000"
@@ -116,7 +118,37 @@ R306_JOURNAL_CURRENT_SHA256 = '06b273b189c791c07ed8b49c7a149a94674959bd99e1da4c8
 E3_7_NATIVE_PATH = 'src/ardrec/persistence/__init__.py'
 E3_7_NATIVE_BASE_SHA256 = 'cb6630101f80eb696486d2237ef6d2201160c00dd2a350c8c56f819a3d4ca5c5'
 E3_7_NATIVE_CURRENT_SHA256 = 'c8f42c751e6f7c36df8cdbea313b1861b37d4fc667109954292375bc1ba5ceb4'
-AL06_NATIVE_CURRENT_SHA256 = '5c1d9a706ed31e01f095cbac693988174b9ae654fca91b63e7895035fbe5ded9'
+AL06_NATIVE_CURRENT_SHA256 = '1a704e80cdc99118321d427d3af55349b62ba9f743cdbd46abb316172bd0c7a6'
+AL06_0073_CURRENT_SHA256 = {
+    'src/ardrec/coordination/native_analytical_contract.py': '9a76f17c1ca07d1b0143174e23e22369378acbb268633d96e8b6e532fd7ac381',
+    'src/ardrec/coordination/native_analytical_semantics.py': '234e27d9e8a666d40395e8af05491ec6df48568e96504da58c646ecdc67d34eb',
+    'lab/tests/test_al06_native_semantic_lineage.py': '27c6f9c8a7568df93b5ea319b1496bd1bbe6d09332b37fa554bbfd4992cb4014',
+    'docs/AL-06-0073-native-semantic-lineage.md': '1d1c9e26f37493a2e6f1a28579debd4e45e24a98e055a7ccdd8a329c321b9dcd',
+    'docs/traceability/dev08-semantic-lineage-v1.json': '97f208f441eeb61269bd8b6df9c733e9eff3a86bd148f2f3268a2445edcf602f',
+}
+AL06_0074_CURRENT_SHA256 = {'src/ardrec/coordination/native_analytical_semantics.py': '399f70b064be660c6f801089e9f919b9cfd48857d77e3bd65db2c6e270003f81', 'lab/tests/test_al06_semantic_replay_strict.py': 'b2a26a39fa7714b1d982c32c286045691c6fc57ba744e1a3da69be6e2e098fe1', 'docs/AL-06-0074-strict-semantic-replay.md': '69de70430bcc0cf8b43f815f08c00a6409e2781c89c929c9ba772a4efc1f04f4'}
+AL06_0075_CURRENT_SHA256 = {'src/ardrec/persistence/__init__.py': '8e0e0d296131a68fbb60d7701956e4c6c1e5e0ed4d81539f4246c485539c105f', 'src/ardrec/coordination/native_dev_query.py': '9b516ebd52c1e67d5fe87239aaff5942bba89b055fb95960ad9ca14b08dbe541', 'lab/tests/test_al06_native_history.py': '202f2b96bdfad20ccd15d9665258573db190bd2d3e9aa27ef7833687bf2aadb5', 'docs/AL-06-0075-native-analytical-history.md': '9a426260184d935156c25e0326869c964f8d9dcead070afd60a7cba76db4d86e'}
+AL06_0076_CURRENT_SHA256 = {'src/ardrec/coordination/native_risk_integration.py': '8d6248a9e99f069d7d68f1dbb5767f2c2b368083212d45488914749853316456', 'lab/tests/test_al06_documentary_lineage.py': '30d0d69bcad858f0e639b7fc2644cc0417df67d748e8dac79325b3712a98cc5d', 'docs/AL-06-0076-documentary-lineage.md': 'e784a1653019e91e35a590b473b7fa4606caba43671a39bc85fe6019eb6bd819'}
+AL06_0077_CURRENT_SHA256 = {'src/ardrec/coordination/native_analytical_semantics.py': '8624a4b253c5559191b9d830f6f6a9ae3d4b3667de3f9024935d9ffd930ea712', 'src/ardrec/persistence/__init__.py': '3dbbeacdd99d850cbb651158d338bf262edae31bcd0390a7448a5521c8b799e9', 'src/ardrec/stopping/ordinary_closure.py': '7cf2ed2c8e651a7adcf2b6e9c8ffb9ab9b4662fb11705366ad1e8ea4e757e4d2', 'lab/tests/test_al06_native_convergence.py': '996d6233c6330cd5d1b35f6aeefea69c5b82ddb03fd90500faaf88652e8f62d4', 'docs/AL-06-0077-exact-convergence-lineage.md': '15c6aa4da918590a67a43560e032622fa414b99136eba77a422b6096d1b0d803'}
+AL06_0078_CURRENT_SHA256 = {'src/ardrec/coordination/native_dev_query.py': 'cad00e0251969c98db08121230c4d1657f317b29be74d5c6768cf7f728b3a5df', 'lab/tests/test_al06_retained_cycle.py': '0feb067a06c5a328ddca05fce4da1fcdc7544033eb6c607bb43d549ba045d1cc', 'docs/AL-06-0078-retained-analytical-cycle.md': '090e44284c82b0be6c619436d54be247ea4ff613e7365e63e65b80fcf036b382'}
+AL06_0079_CURRENT_SHA256 = {'src/ardrec/evidence/native_support_integrity.py': 'dd40ca70fae914f5bbaad817ca39b80a54f3014e82aecce708b2c30cf77815b3', 'src/ardrec/coordination/native_receipt_material.py': '9c5687e98bea5f41bc7f9b57cc2faf65c3f0d538754d1c79754ebb43acba023f', 'lab/tests/test_al06_compound_material_replay.py': '6923904c94b015b2280854bfc800aec541ab706d619d48b01bf8a9a65116339e', 'docs/AL-06-0079-compound-material-replay.md': 'aa97cda2729665159394995133bbeb76c5b9158de164b05b9217429eaee866f3'}
+AL06_0082_CURRENT_SHA256 = {'src/ardrec/coordination/native_dev_query.py': '9f2c9bc6c58180d8ad689d8ed3285a7c1bb08268e20bf514106fb0c24160d8e6', 'lab/tests/test_al06_frozen_agenda.py': '3dfd2b82a7b6e4638e4b1ba4a4cd74a2dcd4ed7cc58f1483db3b96a5cf220675', 'docs/AL-06-0082-frozen-agenda.md': '2ce8a2c76441fe2f61a5e98eb1b71f7248e96e9ad56fa590c0fa997ecddb7e56'}
+AL06_0083_CURRENT_SHA256 = {'src/ardrec/coordination/integrated_analytical_cycle.py': '48b278622eabfc51be3dd866bd790eeb04698264356a6089356fb2e70fc73502', 'src/ardrec/coordination/native_dev_query.py': 'ba2eaa7357dabfb9eac113210be2d3a06c05efcbe9f7c75540a1c14944c31771', 'lab/tests/test_al06_frozen_trajectory.py': '923f58b717c839360b8feb6dbb0f20217a093f921f50abc53690bbd287efdc27', 'docs/AL-06-0083-frozen-model-trajectory.md': '5e9589ab5e9682abf63c7585a5f4de22a54fdb0acfa7a43c108f211ce8b1bf4e'}
+AL06_0084_CURRENT_SHA256 = {'src/ardrec/analytics/model_projection.py': 'df51e3b3eb4de452d58548a2a298f5d46b78fd59316cd14401f2ff44c7a2e01c', 'src/ardrec/coordination/integrated_analytical_cycle.py': 'f73dd0dcc094205f7fbd2440888e7111beeea976ad7a857c4d87119db6aad041', 'lab/tests/test_al06_frozen_archive.py': '249a503051de9a9c7a4be37984f9dc4a6347a79026e413f0ff66b6e2b283da2d', 'docs/AL-06-0084-frozen-model-archive.md': 'b3c624f9a5f3d41f9bcf92ba0653f3017fcd8ed12803001919f5ff47085c927d'}
+AL06_0085_CURRENT_SHA256 = {'src/ardrec/persistence/analytical_archive.py': '5b8a61052b24d25ec18f0a85ed8c7df676a6fc9a23053a8224f6d8f0bdaec167', 'src/ardrec/coordination/integrated_analytical_cycle.py': '56cff1898af23de6316bfb4294e6b23cbbd821ab5a5a2904beee52e4fbe2236b', 'src/ardrec/coordination/native_dev_query.py': '2288ec2082b382f5595a744f5daf804bef57a83bdc620da19c262fc599907793', 'lab/tests/test_al06_model_batch.py': '9e061e54a34c9c2d09750c5bbce215cd3184e98c22a9c2002e8a5929596de240', 'docs/AL-06-0085-native-model-batch.md': 'ac0081510520155bfb4b25e40a661fcb66e37b2d8bc0cce512f95e31184a9f68'}
+AL06_0088_CURRENT_SHA256 = {'src/ardrec/coordination/native_dev_query.py': '15dc125ba6d2a01efc317d5248a529111bb79eedf9d94b0e44889951c9bb521e', 'src/ardrec/coordination/native_risk_integration.py': 'ee96a5dffbc002184b0e4d8e1cd783f0e60b09b114722d00701e0828bf34f28d', 'lab/tests/test_al06_native_recovery_checkpoint.py': '8846bb5bf1ae6cfca21507c45453bf2ef81bc7381b0f770e8c799d4c4b2fc546', 'docs/AL-06-0088-native-recovery-checkpoint.md': 'a2c3c618bd705fd94b49c6a32326166a891f509e522f5cf6aeeeae3ca60786c4'}
+AL06_0091_CURRENT_SHA256 = {'src/ardrec/coordination/native_admission.py': '4cf6c98a22cd043a9ca99b632303c6520430cd22432e79439d503f0a209d2495', 'lab/tests/test_al06_candidate_contract.py': '2b25ee36438e6c51872539291410319b52bf98bed9e0ddafcee58a3ed0550775', 'docs/AL-06-0091-receipt-bound-candidate-contract.md': '2896b0a12ebc996dabfb7013ce3aaf7976d5ccf0f0aaeb1dd4223207b7167a96'}
+AL06_0092_CURRENT_SHA256 = {'src/ardrec/coordination/native_admission.py': 'f2ebf93e61824e505bf7fc652a5a8f3b9e12bbb6601badee68940d1c1f47cb28', 'lab/tests/test_al06_attested_candidate.py': 'bbdc95da448dae801506d75f1f74dc0e1ac5fb9c795b83d6e045df29af37d6b2', 'docs/AL-06-0092-signed-assessment-handoff.md': '56746478f8b7c29e15344480be864eca80005939e9aa030aaf004169c00e845d'}
+AL06_0093_CURRENT_SHA256 = {'src/ardrec/coordination/native_admission.py': 'ade16a4df13ea4741e9e65056bc0d1031f61c445db17480aefe008eefb094b77', 'src/ardrec/coordination/integrated_analytical_cycle.py': '9e417115480c1ac0b7bb279eed18594755dc3ec6d966888db8f04052d2f66a17', 'lab/tests/test_al06_attested_transaction.py': 'f812f36f5051626aac97b9af978707a68cd3c8176f5b06ff60585cd24c75be66', 'docs/AL-06-0093-attested-model-transaction.md': '2fdfeaf59c05f0bdab90f89c6939604120079f8ddab72d1d1f0a0a1e15f6a8fb'}
+AL06_0094_CURRENT_SHA256 = {'src/ardrec/coordination/native_admission.py': '9693887cefeb5f2d0e9b240ba57f058b6101be3d7aa7e279bd6e25b3377553e6', 'src/ardrec/coordination/al07_assessment_contract.py': '9b92cdcab789664a2a4acf72fa894bd747768c2881821ee509ba77db9ae8c2ed', 'lab/tests/test_al07_assessment_contract.py': '6666a278ad5f0a7a25fe82bc2770e51c6759aa6d2e15767800eaabd2f37df9a9', 'docs/AL-06-0094-al07-read-assessment-producer.md': 'c22f04bb67788cf71131959c118fc93547cfaea8a193a6deb7a45773fdc2569c'}
+AL06_0095_CURRENT_SHA256 = {'src/ardrec/coordination/al07_assessment_contract.py': 'c37a508a53296477973a221e539dfbf0ce3213877d8e928c47a4cb06cee0d520', 'lab/tests/test_al07_numeric_transition.py': '3b9d5d17fb537ae76cde26fbc2fbe6e3ab84272430a1067eba1ffb29c853ee60', 'docs/AL-06-0095-native-numeric-transition-preview.md': '583ed3f5959f7b4ff750e0f07e567fc02d398f3e801540d40f2eb637cf59a6f4'}
+AL06_0096_CURRENT_SHA256 = {'src/ardrec/coordination/al07_assessment_contract.py': '91eac57c0ecd6e25f3d4f633eb840c47a9211dd260eabac49fb2de4a73775f96', 'lab/tests/test_al07_semantic_successor.py': '630b6fc51856ac06580e870cdf29c19728fbf3c3c148f8599436b3d0a18c1c51', 'docs/AL-06-0096-native-bound-dev-successor.md': '4b28df31f41caedb32de018606f1686f418eef3a942300c4eabe8de2fae607ee'}
+AL06_0090_CURRENT_SHA256 = {'lab/tests/test_al06_vertical_acceptance.py': '2698345ca7dedb1cf11b69beb8484d8a948f623c569c8813d734982633ab4779', 'docs/AL-06-0090-vertical-software-acceptance.md': '4e01475bd7bb39c850e76369881790f731492f48aa5c641eadf90f042da64f59'}
+AL06_0089_CURRENT_SHA256 = {'src/ardrec/coordination/native_dev_query.py': '61abfefd84e057a87169e94d626f6535b666c544eb5ce17df8498c537a71d030', 'lab/tests/test_al06_recovery_successor.py': '3235a7281e0c2125a9eb4275b609608ef14d8f2a3aa6e98e281076d1c88a64a6', 'docs/AL-06-0089-retained-recovery-successor.md': '83ae279f707970ae69489b77b31163eb9832024aadb6dada899b21d03e5b58b3'}
+AL06_0087_CURRENT_SHA256 = {'src/ardrec/persistence/__init__.py': 'e415f34d29e1f19a3e5c74fdf307e11da490d65164963b65be90cf71f3a768a8', 'src/ardrec/coordination/native_risk_integration.py': '8a6136a90b4f607b6e8e3bca4cf7465ea39ef8f9961b0c0779afca655c5a84f4', 'lab/tests/test_al06_structural_commit.py': 'c3a4269609c156553d8209a58cc516a1a8e1859523a53d222b03ef0977f6f2a3', 'docs/AL-06-0087-structural-publication-cas.md': 'f202963da3f89112d96d26ab9eef9c702eb93d9674403b3cff2673c25522f42e'}
+AL06_0086_CURRENT_SHA256 = {'src/ardrec/selection/greedy_development.py': '8813300f19180cc138e53bdda620633844ac5f6b6e76eb63c4ddda10b3cf2642', 'src/ardrec/coordination/native_dev_query.py': '62e4fc882797336f52df92d2170455d385cd1a0db4591445cdb792def55dfb87', 'lab/tests/test_al06_retained_selection.py': '2451c461f6e509905856d199c7a8f27814ca54bea56016c3a3561cdbde63ea6c', 'docs/AL-06-0086-retained-selection-recovery.md': 'd844014bb78e70812b911a0656d1c9b13b927472c5c47e887156da1a9b0d2c1f'}
+AL06_0081_CURRENT_SHA256 = {'src/ardrec/coordination/native_dev_query.py': 'f973e3763997f0aa7b82d71fc5049203882c47508b8edc77d2134dc55d12e460', 'src/ardrec/coordination/native_risk_integration.py': '683e12d6563e0fc1b7a41b6395ff6551194235e8b6efed62056aa06756a9bc56', 'src/ardrec/initialization/rule_preflight.py': 'a71d37d381d02224c2f9bc20316bbb58648bf1479abeaf9fc188c8605b95df54', 'lab/tests/test_al06_frozen_calculation.py': '1a5af612dba2eb843783211fa28ba21dcd0d4bdfa18ac27b3379968364c4bcea', 'docs/AL-06-0081-frozen-calculation.md': 'b3ea0110fc7ebdd042bcb152ce8a58a2f3feaa0be6f6cc3ccb86baa0440b5ac6'}
+AL06_0080_CURRENT_SHA256 = {'src/ardrec/coordination/native_dev_query.py': '77eabcecf1c87602945a4a6372cb89dc49474141636457ae40a18727184f3311', 'lab/tests/test_al06_native_rule_binding.py': 'eecbf18014db699fa5fca464f969ecddc28759a6577ce9e681f025c3ee721645', 'docs/AL-06-0080-native-rule-source-binding.md': '47af4bc2d628170c2f6a1c474f7add29f7c4b2585ac5f36a587c6a1b078238fd'}
 AL06_SOURCE_SHA256 = {'lab/tests/test_al06_evidence_lifecycle.py': '971dd1295db95335d73b88669c43355461ede475395a18c414292db5f71e092e', 'lab/tests/test_al06_native_consumers.py': 'fdf971f730ceb1e6ed7176c41042cbb572c065435159989249d293cdc770b909', 'lab/tests/test_al06_native_risk_integration.py': '7b2643014d737ee2115228cd631f5e345ea4ad17e61c86344ca1cad302fa53c7', 'lab/tests/test_al06_native_semantics.py': '4cc3475eef2bb8e93b2e1841140b1b7e057b0bfb2ad5dc708ed909460e963334', 'lab/tests/test_al06_reconciled_provenance.py': 'eac3404902a7523d2804df8d256f351efcbeee051c64996e04471617bad21fe9', 'lab/tests/test_al06_review_semantics.py': '9d38061352427e4844a737d54ba5dc903a32287cf579d798dd812817ca55a863', 'lab/tests/test_al06_reviewed_preparation.py': '90c9de42b0b13a26a5fe9020c33f86b9a73e9953e7299d1858f0741debf430f7', 'lab/tests/test_al06_reviewed_result.py': '7ee2c3c9b151d006747062846fd996332dbb4b5b4f250f57522cd69773644276', 'lab/tests/test_al06_semantic_publication.py': '6167872f4235e0de1afc8f842df50ccbc7725926216a466a8a552b96b47c2d60', 'src/ardrec/coordination/analytical_semantic_contract.py': '5f67e42498d8e245a130af1076180faf7eb1ae457783d3250736b153bd70322f', 'src/ardrec/coordination/durable_source_guards.py': '421432c11a38517eb35b850b4c74bf369237d94730696891ac4d99d544c54dd6', 'src/ardrec/coordination/e3_analytical_state_contract.py': 'f15eae3aa6e8322ed93da34ed9a6202f8b774ca56af446ba99942b21113bc8d2', 'src/ardrec/coordination/e3_native_semantic_contract.py': '2ff4eb5cdee67ab71b1a0db72a52e1b44d403a5e0b2e5f28bf9a1c630df58ea7', 'src/ardrec/coordination/native_analytical_consumers.py': 'fda6849d79332e5638f65a7be6babd001e16b31e76606b075787d873656ab5c7', 'src/ardrec/coordination/native_analytical_contract.py': 'f2bf75776592f39f7516d67b9f63d893a138cfe65a0f9c58e71e286e82a74085', 'src/ardrec/coordination/native_risk_integration.py': '2a22d679a9b78a2121b336b8910a5c7fbfb3656f03d392fbe37bb2afaf033496', 'src/ardrec/evidence/native_evidence_lifecycle.py': '53ce309d57f21bae63cb1ec249eb88aee2d8abd6605b17cc2473ba911b890dbb', 'src/ardrec/evidence/native_evidence_provenance.py': 'e7b82e3012f226aadc461ad4132418e0e200e48007190d5ca9af432e4cc431ca'}
 # AL-06-0030-R6: current reviewed source revision; preserve original AL06 pins.
 # Documentary software coverage only. No operational or scientific acceptance.
@@ -238,10 +270,14 @@ def reviewed_source_digest(path, historical_digest):
     if path == "src/ardrec/reconciliation_transport.py":
         require(historical_digest == AL07_TRANSPORT_BASE_SHA256, "Huella historica AL-07 alterada")
         return AL07_SOURCE_SHA256[path]
+    if path == 'src/ardrec/coordination/native_analytical_contract.py':
+        require(historical_digest == AL06_SOURCE_SHA256[path],
+                'Huella histórica AL-06 previa a DEV-08 alterada')
+        return AL06_0073_CURRENT_SHA256[path]
     if path == E3_7_NATIVE_PATH:
         require(historical_digest == E3_7_NATIVE_BASE_SHA256,
                 "Huella histórica E3.7 alterada")
-        return AL06_NATIVE_CURRENT_SHA256
+        return AL06_0087_CURRENT_SHA256[path]
     if path == R306_JOURNAL_PATH:
         require(historical_digest == R306_JOURNAL_BASE_SHA256,
                 'Fuente R294 modificada: huella histórica R306 alterada')
@@ -249,6 +285,8 @@ def reviewed_source_digest(path, historical_digest):
     if path == R287_ARCHIVE_PATH:
         require(historical_digest == R287_ARCHIVE_BASE_SHA256,
                 "Huella histórica R287 alterada")
+        require(R287_ARCHIVE_CURRENT_SHA256 == AL06_0085_CURRENT_SHA256[R287_ARCHIVE_PATH],
+                "Huella vigente R287 inconsistente con AL-06-0085")
         return R287_ARCHIVE_CURRENT_SHA256
     return historical_digest
 
@@ -615,17 +653,33 @@ def verify_p8_rust_inventory(observed, checks):
 
 
 def verify_al06_reviewed_sources(root):
+    # AL-06-0073: cross-role semantic validation and generation lineage.
+    require(
+        AL06_SOURCE_SHA256['src/ardrec/coordination/native_analytical_contract.py']
+        == 'f2bf75776592f39f7516d67b9f63d893a138cfe65a0f9c58e71e286e82a74085',
+        'Huella histórica AL-06-0073 alterada',
+    )
+    for path, expected in (AL06_0073_CURRENT_SHA256 | AL06_0074_CURRENT_SHA256 | AL06_0075_CURRENT_SHA256 | AL06_0076_CURRENT_SHA256 | AL06_0077_CURRENT_SHA256 | AL06_0078_CURRENT_SHA256 | AL06_0079_CURRENT_SHA256 | AL06_0080_CURRENT_SHA256 | AL06_0081_CURRENT_SHA256 | AL06_0082_CURRENT_SHA256 | AL06_0083_CURRENT_SHA256 | AL06_0084_CURRENT_SHA256 | AL06_0085_CURRENT_SHA256 | AL06_0086_CURRENT_SHA256 | AL06_0087_CURRENT_SHA256 | AL06_0088_CURRENT_SHA256 | AL06_0089_CURRENT_SHA256 | AL06_0090_CURRENT_SHA256 | AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).items():
+        require(
+            hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+            'Fuente AL-06-0073 modificada: ' + path,
+        )
+    require(
+        hashlib.sha256(relative(root, E3_7_NATIVE_PATH).read_bytes()).hexdigest()
+        == AL06_0087_CURRENT_SHA256[E3_7_NATIVE_PATH],
+        'Fuente de persistencia AL-06-0073 modificada',
+    )
     # AL-06-0072: bounded dimension batch and downstream view.
     al06_0072_previous = {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac'}
     al06_0072_current = {'src/ardrec/coordination/native_admission.py': '79e9367c0f4fc43b7a93d7b51b426ae1ad5bf3db4e5ecc1af9786d4886b0a029', 'lab/tests/test_al06_read_lifecycle.py': '53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e'}
     for path, digest in {'src/ardrec/coordination/native_admission.py': '79e9367c0f4fc43b7a93d7b51b426ae1ad5bf3db4e5ecc1af9786d4886b0a029', 'lab/tests/test_al06_read_lifecycle.py': '53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e', 'docs/AL-06-0072-dimension-batch-analytical-continuity.md': 'a20f7a57af819257f7d355d63ef0f9b3c677c61a88af088020258759234321ca'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, digest),
                 "Fuente AL-06-0072 modificada: " + path)
     # AL-06-0071: exact source-bound proposed dimension review.
     for path, digest in {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac', 'docs/AL-06-0071-source-bound-dimension-review.md': 'd0f1057974c11ebdba05366c8a3f4e53c84550b72872c43667fa7939a1e876d7'}.items():
         if path in al06_0072_current:
             require(digest == al06_0072_previous[path], 'Huella historica AL-06-0072 alterada: ' + path)
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0072_current.get(path, digest),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, al06_0072_current.get(path, digest)),
                 "Fuente AL-06-0071 modificada: " + path)
     # AL-06-0069: supervisor integration.
     for path, digest in {'src/ardrec/supervised_reconciliation.py': '824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007', 'lab/tests/test_al07_supervised_reconciliation.py': '6e4d5806dcea39ce3b696e93aeaec7c9a191d1644b9ddbe79b0742f9cfbb20ec', 'docs/AL-06-0069-a10-supervisor-integration.md': '18458ad750377d1476a841bc4d13909ea40d38e95f171b77ccf00c1f1105b1fd'}.items():
@@ -637,19 +691,19 @@ def verify_al06_reviewed_sources(root):
                 "Fuente AL-06-0068 modificada: " + path)
     # AL-06-0062: exact bound native support rejection.
     for path, digest in {'src/ardrec/evidence/native_support_integrity.py': 'ee5e359850d98e3061c48a899cfe493ed990139f12729559b8e175b978c1cbaf', 'lab/tests/test_r361_native_support_integrity.py': '418072eac3ad49523b4edcee7ea1e271b7afce598f1faa13af4ec982243442ec', 'docs/AL-06-0062-native-support-rejection.md': '3c7fa906373d0bfe09c217644f5ef9dffcc20218bf5d3f7f98ae630e65a05d37'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
-                "Fuente AL-06-0062 modificada: " + path)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == AL06_0079_CURRENT_SHA256.get(path, digest),
+                "Fuente AL-06-0062/0079 modificada: " + path)
     # AL-06-0059: declared evidence projection.
     for path, digest in {'src/ardrec/evidence/evidence_revision.py': 'df317874ce9d40881d31cd0e630dcbf67631b5c01c40ed306ce70207c8adb851', 'lab/tests/test_r279_evidence_revision.py': '415b1979d83aeeb02e2011e9735a08c0facb41a4a59c19204d73903ce6226163', 'docs/AL-06-0059-declared-evidence-projection.md': '671379e59df70a4b244b559e3d86fba9c5033c6769fa7297639e4d9cc2a07701'}.items():
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 "Fuente AL-06-0059 modificada: " + path)
     # AL-06-0058: explicit A4 projection.
     for path, digest in {'src/ardrec/selection/greedy_development.py': '2542d4f6b241fd3abb997343e79e8d2829855aa0e8399b739dba65a8aaeca25d', 'lab/tests/test_p14_r27_selection.py': 'f9edb763a96e4deec0944c49e9aded88f50466bafae2dbb4d41a98822cee3ef7', 'docs/AL-06-0058-explicit-selection-model.md': 'd143a51658e78b15a11770c46e3d69fb8e834e738f530a08dda9edfd14ad8639'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
-                "Fuente AL-06-0058 modificada: " + path)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == AL06_0086_CURRENT_SHA256.get(path, digest),
+                "Fuente AL-06-0058/0086 modificada: " + path)
     # AL-06-0054: exact reviewed numeric observability successor.
     for path, digest in {'src/ardrec/experiments/parameter_sensitivity.py': 'fa6f42a2e0111151902dcc066d69286e73a373a6327f379fd928eeb960b9b50c', 'src/ardrec/stopping/ordinary_closure.py': '0723c676d23c5206becf0652ea5a41d513afd7ce74e4f270f6d08f9de7cde486', 'lab/tests/test_r187_parameter_sensitivity.py': 'cd867030cbd342a08681db43b8a390f6b466aa0191bdd14a49509443e4857aad', 'lab/tests/test_r277_ordinary_closure.py': 'afc4590895633ce3d5677631e5a67989ab4d000ff0c0fb9daaff778d6b0644a9', 'docs/AL-06-0054-exact-observability.md': 'bf3e93923399ac6f701738534a2524ae781842357f0c4f9e4ae3a054a020dc6e'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == AL06_0077_CURRENT_SHA256.get(path, digest),
                 "Fuente AL-06-0054 modificada: " + path)
     # AL-06-0053: exact reviewed A1 empty-table successor.
     for path, digest in {'src/ardrec/rules/kernel.py': 'faf5504c1487a3fd3189ac5136240add5763ee83d3f49ebf6d11c3940671ad64', 'lab/tests/test_p14_r61_a1_decision_contract.py': '13dca48a3907b7fa290cdd67ac184bf9b1629dccb4c88f9fd23a7e48779c1f0f', 'docs/AL-06-0053-empty-decision-table.md': '4cfc21200104e5a1adf384de06dc1cbc7208d4f83c525cef3a339343096db438'}.items():
@@ -663,7 +717,7 @@ def verify_al06_reviewed_sources(root):
         require(AL06_SOURCE_SHA256[path] == historical,
                 'Huella historica AL-06-0030 alterada: ' + path)
     for path, historical in AL06_SOURCE_SHA256.items():
-        digest = AL06_0030_CURRENT_SHA256.get(path, historical)
+        digest = (AL06_0030_CURRENT_SHA256 | AL06_0073_CURRENT_SHA256 | AL06_0076_CURRENT_SHA256 | AL06_0081_CURRENT_SHA256 | AL06_0082_CURRENT_SHA256 | AL06_0083_CURRENT_SHA256 | AL06_0084_CURRENT_SHA256 | AL06_0085_CURRENT_SHA256 | AL06_0086_CURRENT_SHA256 | AL06_0087_CURRENT_SHA256 | AL06_0088_CURRENT_SHA256 | AL06_0089_CURRENT_SHA256 | AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, historical)
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
                 'Fuente AL-06 modificada: ' + path)
     # AL-06-0071: retain exact AL-06-0030 historical pins.
@@ -675,7 +729,7 @@ def verify_al06_reviewed_sources(root):
         if path not in AL06_SOURCE_SHA256:
             if path in al06_0072_current:
                 require(al06_0071_current[path] == al06_0072_previous[path], 'Huella historica AL-06-0072 alterada: ' + path)
-            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0072_current.get(path, al06_0071_current.get(path, digest)),
+            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, al06_0072_current.get(path, al06_0071_current.get(path, digest))),
                     'Fuente AL-06-0030 modificada: ' + path)
 
     # AL-06-0038: Rust-to-A10 vertical regression pins.
@@ -708,7 +762,7 @@ def verify_al06_reviewed_sources(root):
     # AL-06-0036: exact reviewed successors; retain AL-06-0032 pins above/below.
     al06_0036 = {'src/ardrec/coordination/native_dev_query.py': 'c602b51245da8f0af08b596c7a9f1f9de4d3605d3138445bdf538f001d3f99bb', 'lab/tests/test_al06_native_query.py': 'ca53461c6937f46f9519bb5cc4e4060a15d15323c1bf9bd9e36233a00b599191'}
     for path, digest in {'src/ardrec/__main__.py': '1e7b7efdc02bfdd5ff9d7a8ff89d31f6f775bac7383a60956f34c0302b977c65', 'src/ardrec/coordination/native_dev_query.py': '1bb2040c94a8cd81e831c7aa8a8d892dc26393df1396e25da9e7bd094a7103b8', 'lab/tests/test_al06_native_query.py': '864693df7b8f8887b4843856867edc0063c8949c9da5ff879686646e1fe5e549', 'docs/AL-06-0032-native-query.md': '3987942146ef2644f49182af9687addced38c28297d684c7cd9955bec2c259e5'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0044.get(path, al06_0043.get(path, al06_0041.get(path, al06_0039.get(path, al06_0037.get(path, al06_0036.get(path, digest)))))),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == (AL06_0075_CURRENT_SHA256 | AL06_0078_CURRENT_SHA256 | AL06_0080_CURRENT_SHA256 | AL06_0081_CURRENT_SHA256 | AL06_0082_CURRENT_SHA256 | AL06_0083_CURRENT_SHA256 | AL06_0084_CURRENT_SHA256 | AL06_0085_CURRENT_SHA256 | AL06_0086_CURRENT_SHA256 | AL06_0087_CURRENT_SHA256 | AL06_0088_CURRENT_SHA256 | AL06_0089_CURRENT_SHA256).get(path, al06_0044.get(path, al06_0043.get(path, al06_0041.get(path, al06_0039.get(path, al06_0037.get(path, al06_0036.get(path, digest))))))),
                 'Fuente AL-06-0032/0036 modificada: ' + path)
     require(hashlib.sha256(relative(root, 'docs/AL-06-0036-native-analysis-export.md').read_bytes()).hexdigest() == '971bdc7d095e2b04d15d7493bfdfa92a992a0443d455da37c3051e4e742bcbfa',
             'Fuente AL-06-0036 modificada: ' + 'docs/AL-06-0036-native-analysis-export.md')

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 from typing import Any
+from types import MappingProxyType
 
 from ardrec.rules.kernel import (
     A1Error, ID, MAX_RULES, TYPES, compile_expression, decide, guard_allows,
@@ -18,6 +19,20 @@ from ardrec.state import Truth
 FORMAT = 'ardrec-a1-a2-r17-rule-preflight-v1'
 MAX_SERVICES = 64
 MAX_SNAPSHOT_BYTES = 65536
+
+# Reserved names shared by configuration freeze and native read-side replay.
+NATIVE_FIELDS = MappingProxyType({
+    'ardrec_native_confirmed_phase': 'TEXTO',
+    'ardrec_native_candidate_phase': 'TEXTO',
+    'ardrec_native_r0': 'RACIONAL',
+    'ardrec_native_cn': 'RACIONAL',
+    'ardrec_native_generation': 'RACIONAL',
+    'ardrec_native_incorporated_starts': 'RACIONAL',
+    'ardrec_native_no_pending_attempts': 'LOGICO',
+    'ardrec_native_no_staged_change': 'LOGICO',
+    'ardrec_native_technical_truth': 'LOGICO',
+    'ardrec_native_dispatch_allowed': 'LOGICO',
+})
 
 
 class RulePreflightError(ValueError):
@@ -31,6 +46,14 @@ class RulePreflightError(ValueError):
 def _need(condition: bool, code: str) -> None:
     if not condition:
         raise RulePreflightError(code)
+
+
+def _validate_native_fields(schema):
+    _need(type(schema) is dict and all(type(name) is str for name in schema),
+          'esquema_invalido')
+    _need(all(not name.startswith('ardrec_native_') or NATIVE_FIELDS.get(name) == domain
+              and name in NATIVE_FIELDS for name, domain in schema.items()),
+          'campo_nativo_reservado_invalido')
 
 
 def _id(value: Any) -> bool:
@@ -69,6 +92,7 @@ class FrozenRulePreview:
             raise RulePreflightError('instantanea_invalida') from error
         _need(type(data) is dict and data.get('format') == FORMAT,
               'version_incompatible')
+        _validate_native_fields(data.get('fields'))
         return data
 
     def evaluate_service(self, service_id: str, environment: dict[str, Any]) -> 'PreviewDecision':
@@ -134,6 +158,7 @@ def preflight_rule_configuration(candidate: dict[str, Any]) -> FrozenRulePreview
     for name, domain in schema.items():
         _need(_id(name) and type(domain) is str and domain in TYPES,
               'esquema_invalido')
+    _validate_native_fields(schema)
     services = candidate['services']
     _need(type(services) is list and 1 <= len(services) <= MAX_SERVICES,
           'servicios_invalidos')

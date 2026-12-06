@@ -384,20 +384,13 @@ def coverage(verified, declared):
     return "PARTIAL"
 
 
-def build(
-    store_path,
-    *,
-    support_root,
-    manifest,
-    expected_manifest_sha256,
-    provenance_kwargs,
-):
+def _evaluate(source, *, support_root, manifest, expected_manifest_sha256):
+    """Evaluate bytes against an already replayed source; internal use only.
 
-    source = provenance.build(
-        store_path,
-        **provenance_kwargs,
-    )
-
+    The enclosing producer must independently replay the pinned source before
+    returning a report or a bound content rejection. Never accept this helper
+    as a source-authentication API.
+    """
     expected = expected_supports(source)
 
     entries = validate_manifest(
@@ -449,9 +442,6 @@ def build(
                     # All other failures preserve their original exceptions.
                     if str(exc) != "SUPPORT_HASH_MISMATCH":
                         raise
-                    final_source = provenance.build(store_path, **provenance_kwargs)
-                    require(canonical(final_source) == canonical(source),
-                            "DURABLE_PROVENANCE_CHANGED")
                     with open_private_root(support_root) as reopened:
                         final_root = os.fstat(reopened)
                         require((original_root.st_dev, original_root.st_ino) ==
@@ -516,18 +506,6 @@ def build(
             "confirmed_contribution": None,
         })
 
-    # Recover the pinned source again. Do not accept
-    # evidence against a journal changed during review.
-    final_source = provenance.build(
-        store_path,
-        **provenance_kwargs,
-    )
-
-    require(
-        canonical(final_source) == canonical(source),
-        "DURABLE_PROVENANCE_CHANGED",
-    )
-
     verified = sum(
         row["bytes_verified"]
         for row in rows
@@ -572,6 +550,23 @@ def build(
 
     result["sha256"] = digest(result)
 
+    return result
+
+
+def build(store_path, *, support_root, manifest, expected_manifest_sha256,
+          provenance_kwargs):
+    """Replay native provenance independently before and after byte review."""
+    kwargs = deepcopy(provenance_kwargs)
+    source = provenance.build(store_path, **kwargs)
+    try:
+        result = _evaluate(source, support_root=support_root, manifest=manifest,
+                           expected_manifest_sha256=expected_manifest_sha256)
+    except SupportContentRejected:
+        require(canonical(provenance.build(store_path, **kwargs)) == canonical(source),
+                "DURABLE_PROVENANCE_CHANGED")
+        raise
+    require(canonical(provenance.build(store_path, **kwargs)) == canonical(source),
+            "DURABLE_PROVENANCE_CHANGED")
     return result
 
 
