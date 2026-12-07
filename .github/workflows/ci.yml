@@ -2517,6 +2517,18 @@ jobs:
           print('CII_RESULT_SUCCESSOR=7/7')
           PYCII_RESULT_SUCCESSOR
 
+      - name: CII native preparation successor / Preparacion nativa revisada
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_PREPARATION_SUCCESSOR'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_native_preparation_successor.py')
+          if loader.errors or suite.countTestCases()!=5: raise SystemExit('CII_PREPARATION_SUCCESSOR_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=5 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_PREPARATION_SUCCESSOR_TESTS')
+          print('CII_PREPARATION_SUCCESSOR=5/5')
+          PYCII_PREPARATION_SUCCESSOR
+
       - name: Comparar Python-Rust P8 R7 / Compare P8 R7 deny-only diagnostics
         run: |
           set -eu

@@ -20,8 +20,8 @@ import test_al06_reviewed_result as fixtures
 
 
 class NativeResultSuccessorTests(unittest.TestCase):
-    def fixture(self, mode='reconciled'):
-        t=fixtures.ReviewedResultTests(); self.addCleanup(t.doCleanups)
+    def fixture(self, mode='reconciled', *, factory=fixtures.ReviewedResultTests, preparation=False):
+        t=factory(); self.addCleanup(t.doCleanups)
         f,n,args,before=t.prepare(mode)
         temporary=TemporaryDirectory(prefix='ardrec-cii-result-'); self.addCleanup(temporary.cleanup)
         root=Path(temporary.name).resolve(); source=root/'source'; source.mkdir(mode=0o700)
@@ -53,7 +53,9 @@ class NativeResultSuccessorTests(unittest.TestCase):
         portable=deepcopy(args);portable.pop('report')
         support=portable['lifecycle_kwargs']['chain_kwargs']['family_kwargs']['support_kwargs']
         support.pop('provenance_kwargs');support.pop('support_root')
-        doc={'schema':cli.SCHEMA+'-reviewed-result-input-1','scope':'RETAINED_STRUCTURAL_RESULT_ONLY',
+        kind='preparation' if preparation else 'result'
+        scope='RETAINED_STRUCTURAL_PREPARATION_ONLY' if preparation else 'RETAINED_STRUCTURAL_RESULT_ONLY'
+        doc={'schema':cli.SCHEMA+'-reviewed-'+kind+'-input-1','scope':scope,
              'bundle_sha256':bp,'checkpoint_sha256':checkpoint,'arguments':portable}
         return source,path,bp,dest,doc,previous,inventory,f,before
 

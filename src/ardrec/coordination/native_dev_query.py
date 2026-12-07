@@ -1252,8 +1252,11 @@ def archive_model_batch(root, bundle_path, expected, model_input, destination, *
     return result
 
 
-def _read_reviewed_result_input(root, bundle_path, expected, checkpoint, spec):
-    """Pinned path-free input for an already staged, resolved native receipt."""
+def _read_reviewed_result_input(root, bundle_path, expected, checkpoint, spec, *, preparation=False):
+    """Pinned path-free input for a staged preparation or resolved native receipt."""
+    need(type(preparation) is bool, 'A10_PREPARATION_OPTION')
+    kind = 'preparation' if preparation else 'result'
+    scope = 'RETAINED_STRUCTURAL_PREPARATION_ONLY' if preparation else 'RETAINED_STRUCTURAL_RESULT_ONLY'
     need(type(spec) is tuple and len(spec)==2, 'A10_RESULT_ARGUMENTS')
     path, expected_pin = Path(spec[0]), pin(spec[1])
     need(path.is_absolute() and path.parent==root and path!=bundle_path
@@ -1262,23 +1265,34 @@ def _read_reviewed_result_input(root, bundle_path, expected, checkpoint, spec):
     need(hashlib.sha256(raw).hexdigest()==expected_pin, 'A10_RESULT_INPUT_PIN')
     doc=parse(raw)
     need(type(doc) is dict and set(doc)=={'schema','scope','bundle_sha256','checkpoint_sha256','arguments'}
-         and doc['schema']==SCHEMA+'-reviewed-result-input-1'
-         and doc['scope']=='RETAINED_STRUCTURAL_RESULT_ONLY'
+         and doc['schema']==SCHEMA+'-reviewed-'+kind+'-input-1'
+         and doc['scope']==scope
          and canonical(doc)==raw, 'A10_RESULT_INPUT_SCHEMA')
     need(doc['bundle_sha256']==expected and doc['checkpoint_sha256']==checkpoint['sha256'],
          'A10_RESULT_INPUT_CONTEXT')
-    need(checkpoint['structural_action']=='INCORPORATE_RESULT'
-         and checkpoint['next_action']=='READY_FOR_VALIDATION'
-         and checkpoint['open_query_sha256'] is None
-         and checkpoint['new_execution_authorized'] is False, 'A10_RESULT_NOT_READY')
+    if preparation:
+        need(checkpoint['structural_action']=='PUBLISH_CANDIDATE'
+             and checkpoint['next_action']=='PUBLISH_CANDIDATE'
+             and checkpoint['attempt_id'] is None
+             and checkpoint['open_query_sha256'] is None
+             and checkpoint['full_result_sha256'] is None
+             and checkpoint['new_execution_authorized'] is False, 'A10_PREPARATION_NOT_READY')
+    else:
+        need(checkpoint['structural_action']=='INCORPORATE_RESULT'
+             and checkpoint['next_action']=='READY_FOR_VALIDATION'
+             and checkpoint['open_query_sha256'] is None
+             and checkpoint['new_execution_authorized'] is False, 'A10_RESULT_NOT_READY')
     args=doc['arguments']
-    need(type(args) is dict and set(args)=={'lifecycle_kwargs','expected_lifecycle_sha256',
-         'expected_report_sha256','expected_candidate_sha256','reference','expected_request_sha256',
-         'expected_terminal_report_sha256','expected_result_sha256'}, 'A10_RESULT_ARGUMENT_FIELDS')
+    fields={'lifecycle_kwargs','expected_lifecycle_sha256',
+            'expected_report_sha256','expected_candidate_sha256','reference'}
+    if not preparation:
+        fields.update({'expected_request_sha256','expected_terminal_report_sha256','expected_result_sha256'})
+    need(type(args) is dict and set(args)==fields, 'A10_RESULT_ARGUMENT_FIELDS')
     for key in args:
         if key.startswith('expected_') and key!='expected_result_sha256': pin(args[key])
-    if args['expected_result_sha256'] is not None: pin(args['expected_result_sha256'])
-    need(args['expected_result_sha256']==checkpoint['full_result_sha256'], 'A10_RESULT_FULL_PIN')
+    if not preparation:
+        if args['expected_result_sha256'] is not None: pin(args['expected_result_sha256'])
+        need(args['expected_result_sha256']==checkpoint['full_result_sha256'], 'A10_RESULT_FULL_PIN')
     need(type(args['reference']) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',args['reference'])
          is not None,'A10_RESULT_REFERENCE')
     return doc,raw,path
@@ -1321,15 +1335,21 @@ def _install_bundle_marker(pending, final):
     finally: os.close(fd)
 
 
-def advance_retained_recovery(root, bundle_path, expected, destination, *, expected_checkpoint, reviewed_input=None):
+def advance_retained_recovery(root, bundle_path, expected, destination, *, expected_checkpoint,
+                              reviewed_input=None, reviewed_preparation_input=None):
     """Explicit local A10 successor; original retained bundle stays read-only.
 
-    Only the existing exhausted-budget or reviewed-result native writer may
-    mutate the private copy. No physical dispatch or numeric risk publication.
+    Only the existing exhausted-budget, reviewed-preparation or reviewed-result
+    native writer may mutate the private copy. No dispatch or numeric publication.
     A final bundle is exposed after complete independent successor replay.
     Interrupted destinations are retained for inspection, never overwritten.
     """
     from ardrec.coordination import native_risk_integration as risk
+    need(reviewed_input is None or reviewed_preparation_input is None, 'A10_REVIEWED_MODE_CONFLICT')
+    preparation=reviewed_preparation_input is not None
+    if preparation:
+        reviewed_input=reviewed_preparation_input
+    review_input_name='reviewed-preparation-input.json' if preparation else 'reviewed-result-input.json'
     root = private_dir(root)
     bundle_path = Path(bundle_path)
     destination = Path(destination)
@@ -1353,12 +1373,22 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
     if reviewed_input is None:
         need(checkpoint['next_action'] == 'BUDGET_EXHAUSTED', 'A10_RECOVERY_NOT_EXHAUSTED')
     else:
-        doc, review_raw, review_path = _read_reviewed_result_input(root,bundle_path,expected,checkpoint,reviewed_input)
-        row=previous['analytical_cycle']['a5_recovery']['pending_attempt']
-        need(type(row) is dict and row['attempt_id']==checkpoint['attempt_id']
-             and row['technical_resolved'] is True
-             and row['request_sha256']==doc['arguments']['expected_request_sha256']
-             and row['report_sha256']==doc['arguments']['expected_terminal_report_sha256'], 'A10_RESULT_RECEIPT_PINS')
+        doc, review_raw, review_path = _read_reviewed_result_input(root,bundle_path,expected,checkpoint,
+                                                                   reviewed_input,preparation=preparation)
+        if preparation:
+            units=previous['services']
+            need(not previous['pending_attempts'] and not previous['attempts'] and
+                 previous['unpublished_candidate'] and
+                 any(u['confirmed_phase']=='PREPARADO' and u['candidate_phase']=='PENDIENTE' for u in units) and
+                 all(u['candidate_phase']==u['confirmed_phase'] or
+                     (u['confirmed_phase']=='PREPARADO' and u['candidate_phase']=='PENDIENTE') for u in units),
+                 'A10_PREPARATION_TRANSITION')
+        else:
+            row=previous['analytical_cycle']['a5_recovery']['pending_attempt']
+            need(type(row) is dict and row['attempt_id']==checkpoint['attempt_id']
+                 and row['technical_resolved'] is True
+                 and row['request_sha256']==doc['arguments']['expected_request_sha256']
+                 and row['report_sha256']==doc['arguments']['expected_terminal_report_sha256'], 'A10_RESULT_RECEIPT_PINS')
         native=dict(catalog=cat,expected_catalog_sha256=sources['expected_catalog_sha256'],
             expected_head=pins['head_sha256'],archive_path=destination/'native-archive',
             expected_snapshot=pins['snapshot_sha256'],semantic_sources=sources,
@@ -1395,7 +1425,8 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
             need(review['sha256']==args['expected_report_sha256']
                  and all(review[k]==previous[k] for k in MODEL_CONTEXT), 'A10_RESULT_REVIEW_PIN')
             unchanged()
-            action=risk.publish_reviewed_result(store_path,report=review,**args)
+            publisher=risk.publish_reviewed_preparation if preparation else risk.publish_reviewed_result
+            action=publisher(store_path,report=review,**args)
             need(action['previous_head_sha256']==pins['head_sha256']
                  and action['snapshot_sha256']==args['expected_candidate_sha256']
                  and action['source_sha256']==pins['source_sha256']
@@ -1411,6 +1442,18 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
                     action = risk.advance_native_recovery(store, expected_checkpoint_sha256=expected_checkpoint,
                         expected_head=pins['head_sha256'], expected_snapshot=pins['snapshot_sha256'],
                         expected_source=pins['source_sha256'], expected_consumer_sha256=pins['consumer_sha256'])
+                elif preparation:
+                    proof=store.recover_structural_publication(
+                        expected_generation=previous['generation'],reference=args['reference'],
+                        event='A9R-'+args['expected_report_sha256'],
+                        expected_previous_head=pins['head_sha256'],snapshot_sha256=args['expected_candidate_sha256'],
+                        expected_source=pins['source_sha256'])
+                    need(all(proof[k]==action[k] for k in ('generation','head_sha256','snapshot_sha256',
+                            'event','reference','previous_head_sha256','source_sha256')) and
+                         proof['confirmed_rf'] is None and proof['technical_truth_accredited'] is False and
+                         proof['operational_dispatch'] is False and proof['p8']=='NO-GO' and
+                         store.temporal_status=='PASS' and not store.state.attempts and
+                         store.state.incorporated_execution_count==0, 'A10_PREPARATION_RECOVERY_PROOF')
                 else:
                     proof=risk.recover_reviewed_result_publication(store,
                         expected_generation=previous['generation'],reference=args['reference'],
@@ -1470,18 +1513,25 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
             after_units={u['service_scenario_id']:u for u in reproduced['services']}
             need(set(before_units)==set(after_units) and all(
                  after_units[sid]['incorporated_case_executions']==u['incorporated_case_executions']+
-                 (action['start_count_increment'] if sid==action['service_scenario_id'] else 0)
+                 (action['start_count_increment'] if not preparation and sid==action['service_scenario_id'] else 0)
                  and after_units[sid]['declared_r0']==u['declared_r0']
                  and after_units[sid]['declared_criticality']==u['declared_criticality']
                  for sid,u in before_units.items()), 'A10_RESULT_COUNTERS_OR_FROZEN')
+            if preparation:
+                need(not reproduced['attempts'] and not reproduced['unpublished_candidate'] and
+                     all(after_units[sid]['confirmed_phase']==u['candidate_phase'] and
+                         after_units[sid]['candidate_phase']==u['candidate_phase'] and
+                         after_units[sid]['incorporated_receipt_count']==u['incorporated_receipt_count']
+                         for sid,u in before_units.items()), 'A10_PREPARATION_SUCCESSOR')
         receipt = {'schema':SCHEMA+'-recovery-successor-1', 'input_sha256':expected,
             'input_report_sha256':previous['sha256'], 'bundle_sha256':new_pin,
             'successor_report_sha256':reproduced['sha256'], 'action':action,
             'source_preserved':True, 'operational_dispatch':False, 'confirmed_rf':None, 'p8':'NO-GO'}
         if args is not None:
-            receipt.update(schema=SCHEMA+'-reviewed-result-successor-1',
+            kind='preparation' if preparation else 'result'
+            receipt.update(schema=SCHEMA+'-reviewed-'+kind+'-successor-1',
                 reviewed_input_sha256=reviewed_input[1],publication_recovery=proof)
-            write_new(destination/'reviewed-result-input.json',review_raw)
+            write_new(destination/review_input_name,review_raw)
         receipt['sha256'] = digest(receipt)
         receipt_path = destination/'recovery-receipt.json'
         receipt_raw = canonical(receipt)
@@ -1496,7 +1546,7 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
         need(scan(destination) == inventory and read_private(pending, 2*1024*1024) == new_raw
              and read_private(receipt_path) == receipt_raw, 'A10_RECOVERY_OUTPUT_DRIFT')
         if args is not None:
-            need(read_private(destination/'reviewed-result-input.json',2*1024*1024)==review_raw,
+            need(read_private(destination/review_input_name,2*1024*1024)==review_raw,
                  'A10_RESULT_RETAINED_INPUT_DRIFT')
         final = destination/'bundle.json'
         _install_bundle_marker(pending, final)
@@ -1527,6 +1577,7 @@ def main(argv=None):
     ap.add_argument('--hipotesis',type=Path);ap.add_argument('--hipotesis-sha256')
     ap.add_argument('--evaluacion-vinculada',type=Path);ap.add_argument('--evaluacion-vinculada-sha256')
     ap.add_argument('--incorporacion-revisada',type=Path);ap.add_argument('--incorporacion-revisada-sha256')
+    ap.add_argument('--preparacion-revisada',type=Path);ap.add_argument('--preparacion-revisada-sha256')
     a=ap.parse_args(argv)
     try:
         args=(a.plan,a.plan_pin,a.stored,a.stored_pin)
@@ -1544,11 +1595,16 @@ def main(argv=None):
         need((a.incorporacion_revisada is None)==(a.incorporacion_revisada_sha256 is None), 'A10_RESULT_ARGUMENTS')
         reviewed_input=None if a.incorporacion_revisada is None else (a.incorporacion_revisada,a.incorporacion_revisada_sha256)
         need(reviewed_input is None or a.avanzar_recuperacion is not None,'A10_RESULT_MODE')
+        need((a.preparacion_revisada is None)==(a.preparacion_revisada_sha256 is None),'A10_PREPARATION_ARGUMENTS')
+        reviewed_preparation_input=None if a.preparacion_revisada is None else (a.preparacion_revisada,a.preparacion_revisada_sha256)
+        need(reviewed_preparation_input is None or a.avanzar_recuperacion is not None,'A10_PREPARATION_MODE')
+        need(reviewed_input is None or reviewed_preparation_input is None,'A10_REVIEWED_MODE_CONFLICT')
         if a.avanzar_recuperacion is not None:
             need(prepared is None and model_input is None and not (a.decision or a.historial or a.analisis or a.ciclo_analitico)
                  and all(x is not None for x in (a.root,a.bundle,a.sha256)), 'A10_RECOVERY_MODE')
             receipt = advance_retained_recovery(a.root,a.bundle,a.sha256,a.avanzar_recuperacion,
-                                                expected_checkpoint=a.checkpoint_sha256,reviewed_input=reviewed_input)
+                                                expected_checkpoint=a.checkpoint_sha256,reviewed_input=reviewed_input,
+                                                reviewed_preparation_input=reviewed_preparation_input)
             print(canonical(receipt).decode('ascii'));return 0
         if a.preparacion:
             need(prepared is not None and all(x is None for x in (a.root,a.bundle,a.sha256)) and not a.analisis and not a.decision and not a.historial and model_input is None,'A10_PREPARATION_ARGUMENTS')
