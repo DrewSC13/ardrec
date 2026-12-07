@@ -249,3 +249,28 @@ class ClockArchive:
     def record(self, raw, *, context, capture, material_binding=None):
         need(self._fd is not None, 'closed')
         return self._record_bytes(canonical(document(raw, context, capture, material_binding)), MAX_OBJECT)
+
+    def record_supervision(self, raw, *, context):
+        """Retain a pinned adopted-child interval, not a technical case receipt."""
+        from ardrec import supervision_review
+        self._check_directory()
+        data = supervision_review.document(raw, context)
+        return self._record_bytes(canonical(data), MAX_OBJECT)
+
+    def recover_supervision(self, reference):
+        """Recover the distinct receipt type and independently replay its review."""
+        from ardrec import supervision_review
+        raw = self._read(reference)
+        doc = json.loads(raw)
+        need(type(doc) is dict and canonical(doc) == raw and
+             doc.get('schema') == supervision_review.ARCHIVE_SCHEMA and
+             set(doc) == {'schema','scope','raw_hex','context','review',
+                          'technical_truth_accredited','confirmed_rf',
+                          'operational_dispatch','p8'}, 'supervision_schema')
+        encoded = doc['raw_hex']
+        need(type(encoded) is str and 0 < len(encoded) <= 2*supervision_review.MAX_RAW,
+             'supervision_raw_hex')
+        original = bytes.fromhex(encoded)
+        need(canonical(supervision_review.document(original, doc['context'])) == raw,
+             'supervision_reconstruction')
+        return doc

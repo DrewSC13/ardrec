@@ -1,5 +1,10 @@
 //! Duración local sin restar UTC ni restaurar orígenes persistidos.
 use std::time::Instant;
+
+/// Observaciones temporales Linux del supervisor local, sin despacho.
+#[cfg(target_os = "linux")]
+pub mod supervision;
+
 /// Temporizador del proceso actual, sin Clone ni serialización.
 /// La suspensión del host debe excluirse en el laboratorio Linux.
 pub struct MonotonicTimer {

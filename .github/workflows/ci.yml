@@ -2392,6 +2392,21 @@ jobs:
               raise SystemExit("AL06_VERTICAL_FAIL")
           print("AL06_VERTICAL=9/9")
           PYAL06VERTICAL
+      - name: CII AL-04 Rust supervisor interval retention / Custodia temporal del supervisor
+        run: |
+          cargo build --locked --offline --package ardrec-executor --example al04_supervision_fixture
+          ARDREC_CII_SUPERVISION_FIXTURE="$PWD/target/debug/examples/al04_supervision_fixture" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIAL04SUP'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_supervision_receipt.py')
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit('CII_AL04_SUPERVISION_DISCOVERY')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 8 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_AL04_SUPERVISION_FAIL')
+          print('CII_AL04_SUPERVISION_RECEIPT=8/8')
+          PYCIIAL04SUP
       - name: AL-07 supervised Rust child reconciliation / Conciliacion supervisada Rust
         run: |
           cargo build --locked --offline --package ardrec-executor --example journal_probe --example al07_reconciliation_worker

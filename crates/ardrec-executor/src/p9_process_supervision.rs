@@ -75,17 +75,49 @@ pub struct Supervisor {
     policy: Policy,
     started: Instant,
     terminal: Option<Outcome>,
+    #[cfg(target_os = "linux")]
+    clock: crate::timing::supervision::Capture,
+    #[cfg(target_os = "linux")]
+    observed_clock: Option<Result<crate::timing::supervision::Observation, &'static str>>,
 }
 
 impl Supervisor {
     /// Adopta un hijo ya existente; no inicia procesos.
     pub fn adopt(child: Child, policy: Policy) -> Self {
+        let started = Instant::now();
+        #[cfg(target_os = "linux")]
+        let clock = crate::timing::supervision::Capture::start(child.id());
         Self {
             child,
             policy,
-            started: Instant::now(),
+            started,
             terminal: None,
+            #[cfg(target_os = "linux")]
+            clock,
+            #[cfg(target_os = "linux")]
+            observed_clock: None,
         }
+    }
+
+    fn finish(&mut self, result: Outcome) -> Outcome {
+        self.terminal = Some(result);
+        #[cfg(target_os = "linux")]
+        {
+            let terminal = match result {
+                Outcome::Exited { .. } => "LEADER_EXITED",
+                Outcome::DeadlineLeaderReaped => "LEADER_DEADLINE_REAPED",
+                Outcome::Running => "INVALID_NONTERMINAL",
+            };
+            self.observed_clock = Some(self.clock.finish(terminal));
+        }
+        result
+    }
+
+    /// Stable interval of terminal observation; None before terminal state.
+    /// A clock error does not change the OS outcome or establish tool duration.
+    #[cfg(target_os = "linux")]
+    pub fn clock_observation(&self) -> Option<Result<&crate::timing::supervision::Observation, &'static str>> {
+        self.observed_clock.as_ref().map(|r| r.as_ref().map_err(|e| *e))
     }
 
     fn exited(&mut self, status: ExitStatus) -> Outcome {
@@ -93,8 +125,7 @@ impl Supervisor {
             code: status.code(),
             success: status.success(),
         };
-        self.terminal = Some(result);
-        result
+        self.finish(result)
     }
 
     /// Consulta la terminación o aplica el plazo.
@@ -118,8 +149,7 @@ impl Supervisor {
         match self.child.kill() {
             Ok(()) => {
                 self.child.wait()?;
-                self.terminal = Some(Outcome::DeadlineLeaderReaped);
-                Ok(Outcome::DeadlineLeaderReaped)
+                Ok(self.finish(Outcome::DeadlineLeaderReaped))
             }
             Err(error) => {
                 // Puede haber terminado entre try_wait y kill.
@@ -227,6 +257,8 @@ pub mod process_group {
         started: Instant,
         term_sent_at: Option<Instant>,
         terminal: Option<GroupOutcome>,
+        clock: crate::timing::supervision::Capture,
+        observed_clock: Option<Result<crate::timing::supervision::Observation, &'static str>>,
     }
 
     impl GroupSupervisor {
@@ -276,14 +308,18 @@ pub mod process_group {
                 ));
             }
 
+            let started = Instant::now();
+            let clock = crate::timing::supervision::Capture::start(leader.id());
             Ok(Self {
                 leader,
                 pgid: pid,
                 policy,
                 grace: Duration::from_millis(grace_ms),
-                started: Instant::now(),
+                started,
                 term_sent_at: None,
                 terminal: None,
+                clock,
+                observed_clock: None,
             })
         }
 
@@ -298,7 +334,20 @@ pub mod process_group {
 
         fn finish(&mut self, outcome: GroupOutcome) -> GroupOutcome {
             self.terminal = Some(outcome);
+            let terminal = match outcome {
+                GroupOutcome::LeaderExited { .. } => "GROUP_LEADER_EXITED",
+                GroupOutcome::LeaderExitedGroupNotProvenAbsent { .. } => "GROUP_ABSENCE_UNPROVEN",
+                GroupOutcome::DeadlineTerminated { .. } => "GROUP_DEADLINE_TERMINATED",
+                GroupOutcome::DeadlineEscalated { .. } => "GROUP_DEADLINE_ESCALATED",
+                GroupOutcome::Running => "INVALID_NONTERMINAL",
+            };
+            self.observed_clock = Some(self.clock.finish(terminal));
             outcome
+        }
+
+        /// Stable terminal interval of the group supervisor, not global cleanup.
+        pub fn clock_observation(&self) -> Option<Result<&crate::timing::supervision::Observation, &'static str>> {
+            self.observed_clock.as_ref().map(|r| r.as_ref().map_err(|e| *e))
         }
 
         /// Observa el líder y controla el plazo monotónico.
