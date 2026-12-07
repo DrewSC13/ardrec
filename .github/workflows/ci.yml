@@ -2464,6 +2464,30 @@ jobs:
           print("CII_BOUND_ASSESSMENT=6/6")
           PYCIIA6BOUND
 
+      - name: CII integrated signed DEV cycle / Ciclo DEV vinculado
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_BOUND_CYCLE'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_bound_cycle.py')
+          if loader.errors or suite.countTestCases()!=4: raise SystemExit('CII_BOUND_CYCLE_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=4 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_BOUND_CYCLE_TESTS')
+          print('CII_BOUND_CYCLE=4/4')
+          PYCII_BOUND_CYCLE
+
+      - name: CII native result successor / Incorporacion nativa revisada
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_RESULT_SUCCESSOR'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_native_result_successor.py')
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_RESULT_SUCCESSOR_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_RESULT_SUCCESSOR_TESTS')
+          print('CII_RESULT_SUCCESSOR=7/7')
+          PYCII_RESULT_SUCCESSOR
+
       - name: Comparar Python-Rust P8 R7 / Compare P8 R7 deny-only diagnostics
         run: |
           set -eu

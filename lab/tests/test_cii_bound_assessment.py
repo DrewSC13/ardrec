@@ -82,13 +82,7 @@ class BoundAssessmentTests(unittest.TestCase):
     def reseal(self,args):
         args['expected_receipt_set_sha256']=digest(args['receipt_set'])
 
-    def test_native_bound_producer_and_signed_numeric(self):
-        f,args,before=self.prepare();report=engine.produce(f.path,**args)
-        self.assertEqual(report['schema'],engine.BOUND_REPORT)
-        self.assertEqual(report['decisions'][0]['decision'],'CALIBRATED_BOUND_DOCUMENTARY_MATCH')
-        self.assertEqual(len(report['assessment']['observations']),1)
-        self.assertEqual(len(report['bound_reconciliation_reviews']),1)
-        self.assertIsNone(report['confirmed_rf']);self.assertFalse(report['technical_truth_accredited'])
+    def sign_args(self,args,report):
         # Local DEV fixture keys only, no root trust or operational accreditation.
         priv,pub=keys.generate_keypair();rev_priv,rev_pub=keys.generate_keypair()
         signers=[{'key_id':sha256(p).hexdigest()[:24],'public_key_pem':p.decode('ascii')} for p in (pub,rev_pub)]
@@ -107,6 +101,16 @@ class BoundAssessmentTests(unittest.TestCase):
         signed_args=dict(args,trust=trust,expected_trust_sha256=digest(trust),source=source,expected_source_sha256=digest(source),
                          revocation=rev,expected_revocation_sha256=digest(rev),now=datetime(2026,12,6,12,0,10,tzinfo=timezone.utc),
                          expected_producer_sha256=report['sha256'])
+        return signed_args
+
+    def test_native_bound_producer_and_signed_numeric(self):
+        f,args,before=self.prepare();report=engine.produce(f.path,**args)
+        self.assertEqual(report['schema'],engine.BOUND_REPORT)
+        self.assertEqual(report['decisions'][0]['decision'],'CALIBRATED_BOUND_DOCUMENTARY_MATCH')
+        self.assertEqual(len(report['assessment']['observations']),1)
+        self.assertEqual(len(report['bound_reconciliation_reviews']),1)
+        self.assertIsNone(report['confirmed_rf']);self.assertFalse(report['technical_truth_accredited'])
+        signed_args=self.sign_args(args,report)
         signed=engine.evaluate_signed(f.path,**signed_args)
         plan=engine.prepare_numeric_transition(f.path,expected_signed_sha256=signed['sha256'],**signed_args)
         self.assertEqual(plan['model_complete_services'],['S01'])
