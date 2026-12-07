@@ -262,3 +262,85 @@ def review_live_client(material_root, *, policy, native_row, native_context,
     except (OSError, ValueError, TypeError, KeyError, IndexError):
         binding.revoke()
         raise
+
+
+def case_scope_context(material_root, *, policy, native_row, native_context, expected_review_sha256):
+    """Derive the signed-scope preimage from existing verified material, not a permit.
+
+    The policy must be from the trusted local native context. The authorization
+    envelope is separate from the material's authorization-intent reference.
+    This is a local review context, never a launcher or trust provisioning path.
+    """
+    from ardrec.coordination import live_client_identity as live
+    material = review(material_root, policy=policy, native_row=native_row, native_context=native_context)
+    need(material['sha256'] == pin(expected_review_sha256), 'SCOPE_REVIEW_PIN')
+    current = {'pid':os.getpid(),'uid':os.geteuid(),'boot_id':live.boot_id(),
+               'start_ticks':int(Path('/proc/self/stat').read_text().rsplit(')',1)[1].split()[19])}
+    need(current['uid'] != 0 and all(type(policy[k]) is type(v) and policy[k] == v for k,v in current.items()),
+         'SCOPE_LOCAL_SESSION')
+    item = policy['materials']['parameters']
+    with open_private_root(material_root) as fd:
+        params = parse(read_support(fd,item['sha256'],item['byte_count'],return_bytes=True))
+    need(params['identity'] == material['identity'] and params['profile_id'] == material['profile_id'] and
+         item['sha256'] == material['parameters_sha256'], 'SCOPE_PARAMETER_BINDING')
+    ctx = {'identity':deepcopy(material['identity']),'source_head':policy['source_head'],
+           'source_tree':policy['source_tree'],'native_head_sha256':policy['analytical_head'],
+           'operator_id':policy['operator_id'],'operator_uid':current['uid'],'boot_id':current['boot_id'],
+           'supervisor_pid':current['pid'],'supervisor_start_ticks':current['start_ticks'],
+           'profile_id':material['profile_id'],'request_sha256':material['request_sha256'],
+           'profile_material_sha256':material['profile_material_sha256'],'parameters_sha256':material['parameters_sha256'],
+           'executable_sha256':material['executable_sha256'],
+           'material_references':{name:pin(row['sha256']) for name,row in params['material_references'].items()}}
+    from ardrec.coordination import dev_case_scope
+    dev_case_scope._context(ctx)
+    return ctx
+
+
+def review_scoped_live_client(material_root, *, policy, native_row, native_context,
+                              expected_review_sha256, binding, signed_scope):
+    """Review a signed case scope and an existing live child together.
+
+    No signed statement is issued here. Pins must originate in trusted local
+    custody. The supplied revocation history is not a current-source adapter.
+    Neither this result nor a live image match may be used as A6 admission.
+    """
+    from datetime import datetime, timezone
+    import time
+    from ardrec.coordination import dev_case_scope as scope
+    from ardrec.coordination.live_client_identity import LocalClientBinding
+    need(type(binding) is LocalClientBinding, 'LIVE_BINDING_REQUIRED')
+    try:
+        need(type(signed_scope) is dict and set(signed_scope) == {'trust_raw','authorization_raw','revocation_raws',
+                'expected_trust_sha256','expected_authorization_sha256','expected_revocation_sha256'}, 'SCOPE_INPUT')
+        frozen_scope = deepcopy(signed_scope)
+        args = dict(policy=policy,native_row=native_row,native_context=native_context,
+                    expected_review_sha256=expected_review_sha256)
+        ctx = case_scope_context(material_root,**args)
+        prior = binding.observe()
+        review_args = dict(frozen_scope,context=ctx)
+        a = scope.review(**review_args,now=datetime.now(timezone.utc),monotonic_ns=time.monotonic_ns())
+        local = review_live_client(material_root,**args,binding=binding)
+        need(prior['identity'] == local['before']['identity'] and
+             ctx['executable_sha256'] == prior['identity']['executable']['sha256'] and
+             ctx['boot_id'] == prior['identity']['boot_id'] and
+             ctx['operator_uid'] == prior['identity']['uid'] and ctx['supervisor_pid'] == prior['identity']['parent_pid'],
+             'SCOPE_PROCESS_BINDING')
+        need(ctx == case_scope_context(material_root,**args), 'SCOPE_CONTEXT_DRIFT')
+        b = scope.review(**review_args,now=datetime.now(timezone.utc),monotonic_ns=time.monotonic_ns())
+        after = binding.observe()
+        final_now = datetime.now(timezone.utc); final_ns = time.monotonic_ns()
+        need(scope._instant(b['valid_from']) <= final_now < scope._instant(b['valid_until']) and
+             scope._instant(b['revocation_issued_at']) <= final_now < scope._instant(b['revocation_valid_until']) and
+             b['issued_ns'] <= final_ns < b['expires_ns'], 'SCOPE_FINAL_WINDOW')
+        need(a == b and prior['identity'] == after['identity'] and
+             local['after']['observation_bounds_ns'][1] <= after['observation_bounds_ns'][0], 'SCOPE_OBSERVATION_DRIFT')
+        body = {'schema':'ardrec-al07-scoped-local-client-review-1','scope':scope.SCOPE,
+                'context':ctx,'signed_scope_review':b,'local_client_review':local,'final_observation':after,
+                'signed_scope_matches':True,'trust_root_accredited':False,'current_revocation_source_accredited':False,
+                'actual_case_execution_accredited':False,'authorization_verified':False,
+                'physical_origin_accredited':False,'technical_truth_accredited':False,
+                'confirmed_rf':None,'operational_dispatch':False,'p8':'NO-GO'}
+        return {**body,'sha256':digest(body)}
+    except (OSError,ValueError,TypeError,KeyError,IndexError):
+        binding.revoke()
+        raise
