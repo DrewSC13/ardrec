@@ -23,3 +23,13 @@ El ensayo integrado emplea una conciliación local Rust y un proceso benigno
 `/usr/bin/sleep`, con catálogo sustituido únicamente en la fixture y claves
 Ed25519 efímeras. No se ejecuta ningún caso de infraestructura. La aceptación
 física y la autoridad operacional efectiva siguen pendientes.
+
+### CII-0029: cross-protocol acceptance / Aceptacion por protocolo
+
+The same signed A5–A10 replay fixture is exercised for SSH-T06, FTP-T06
+and SMB-T07 in separate native contexts. Each requires the seven native roles,
+exact request family and support inventory, and an unchanged native HEAD. FTP
+additionally requires the control/data correlation record. The local benign
+child and the Rust reconciliation journal are real processes, not technical
+service observations. Rf remains unconfirmed and no authorization is consumed.
+No dispatch, physical evidence or experimental admission is inferred.

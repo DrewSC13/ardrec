@@ -33,9 +33,15 @@ class BoundCycleTests(unittest.TestCase):
     def test_scoped_signed_cycle_actual_local_replay(self):
         self._cycle(typed=True,scoped=True)
 
-    def _cycle(self, *, typed, scoped=False):
+    def test_scoped_ftp_signed_cycle_actual_local_replay(self):
+        self._cycle(typed=True,scoped=True,family_id='FTP-T06')
+
+    def test_scoped_smb_signed_cycle_actual_local_replay(self):
+        self._cycle(typed=True,scoped=True,family_id='SMB-T07')
+
+    def _cycle(self, *, typed, scoped=False, family_id='SSH-T06'):
         f=fixtures.BoundAssessmentTests(); self.addCleanup(f.doCleanups)
-        fixture,args,before=f.prepare(typed=typed,scoped=scoped)
+        fixture,args,before=f.prepare(typed=typed,scoped=scoped,family_id=family_id)
         produced=engine.produce(fixture.path,**args)
         if typed:
             self.assertEqual(produced['schema'],engine.SCOPED_BOUND_REPORT if scoped else engine.TYPED_BOUND_REPORT)
@@ -48,6 +54,7 @@ class BoundCycleTests(unittest.TestCase):
                 self.assertIsNone(receipt['confirmed_rf'])
             material=produced['bound_reconciliation_reviews'][0]['typed_profile_material']
             self.assertTrue(material['profile_semantics_verified'])
+            self.assertEqual(material['profile_id'],family_id+'-BASE')
             self.assertFalse(material['runtime_binary_identity_verified'])
             self.assertFalse(material['authorization_verified'])
         else:
@@ -99,6 +106,14 @@ class BoundCycleTests(unittest.TestCase):
         self.assertEqual(len(seen),1);report=seen[0];r=report['bound_assessment']
         self.assertEqual(r['signed'],signed);plan=r['numeric_plan']
         self.assertEqual(plan['model_complete_services'],['S01'])
+        self.assertEqual(produced['assessment']['observations'][0]['derived_case_id'],family_id+'-S01-01')
+        selected=next(x for x in source['attempts'] if x['documentary_link_verified'])
+        self.assertEqual(selected['protocol'],family_id.split('-')[0].lower())
+        self.assertEqual(len(selected['declared_support_references']),5 if family_id=='FTP-T06' else 4)
+        self.assertEqual(len(consumer['services'][0]['role_pins']),7)
+        self.assertEqual(plan['head_sha256'],native['expected_head'])
+        self.assertFalse(plan['numeric_publication_allowed'])
+        self.assertIsNone(plan['published_generation'])
         row=next(u for u in report['analytical_cycle']['services'] if u['service_scenario_id']=='S01')
         self.assertEqual(parse_magnitude(row['a7_dev_candidate_analysis']['recalibrated_risk']),Fraction(7,12))
         self.assertIsNone(row['a7_rf_candidate']); self.assertIsNone(row['a7_confirmed_rf'])

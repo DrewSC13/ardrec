@@ -120,18 +120,19 @@ class BoundAssessmentTests(unittest.TestCase):
             self.assertEqual(archive.recover_scoped_case(ref),doc)
         self.entry['scope_receipt_sha256']=ref
 
-    def prepare(self, *, typed=False, scoped=False):
+    def prepare(self, *, typed=False, scoped=False, family_id='SSH-T06'):
+        self.assertIn(family_id, ('SSH-T06','FTP-T06','SMB-T07'))
         self.typed=typed;self.scoped=scoped
         if scoped:
             from unittest.mock import patch
             self.assertTrue(typed)
             self.scoped_executable=Path('/usr/bin/sleep').resolve(strict=True)
             slots,contracts=typed_material.catalogue();contracts=deepcopy(contracts)
-            contracts['SSH-T06-BASE']['candidate_binary']=str(self.scoped_executable)
+            contracts[family_id+'-BASE']['candidate_binary']=str(self.scoped_executable)
             patcher=patch.object(typed_material,'catalogue',return_value=(slots,contracts))
             patcher.start();self.addCleanup(patcher.stop)
         fixture=read_fixture.ReadLifecycleTests();self.addCleanup(fixture.doCleanups)
-        f,n,kw=fixture.prepare('SSH-T06',reconciled=True,reconcile_fixture=self.local_reply,
+        f,n,kw=fixture.prepare(family_id,reconciled=True,reconcile_fixture=self.local_reply,
                                parameter_factory=self.typed_parameters if typed else None)
         life=lifecycle.build(f.path,**kw);args=dict(lifecycle_kwargs=kw,expected_lifecycle_sha256=life['sha256'])
         review=risk.build(f.path,**args); source=provenance.build(f.path,**n)
@@ -141,7 +142,7 @@ class BoundAssessmentTests(unittest.TestCase):
             **{k:n['catalog'][k] for k in ('record_id','execution_id','configuration_sha256')},
             'source_sha256':n['expected_semantic_source_sha256'],'catalog_sha256':n['expected_catalog_sha256'],
             'entries':[{'service_scenario_id':'S01','condition_id':b['condition_id'],
-                'derived_case_id':b['derived_case_id'],'family_id':'SSH-T06',
+                'derived_case_id':b['derived_case_id'],'family_id':family_id,
                 'reference_sha256':sha256(raw).hexdigest(),'reference_byte_count':len(raw),
                 'profile_reference':b['profile_reference'],'declared_parameters_reference':b['parameters_reference'],
                 'effective_parameters_reference':next(r['effective_parameters_reference'] for r in source['attempts']

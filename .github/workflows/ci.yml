@@ -2572,10 +2572,10 @@ jobs:
           import unittest
           loader=unittest.TestLoader()
           suite=loader.discover('lab/tests',pattern='test_cii_bound_cycle.py')
-          if loader.errors or suite.countTestCases()!=6: raise SystemExit('CII_BOUND_CYCLE_DISCOVERY')
+          if loader.errors or suite.countTestCases()!=8: raise SystemExit('CII_BOUND_CYCLE_DISCOVERY')
           result=unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun!=6 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_BOUND_CYCLE_TESTS')
-          print('CII_BOUND_CYCLE=6/6')
+          if not result.wasSuccessful() or result.testsRun!=8 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_BOUND_CYCLE_TESTS')
+          print('CII_BOUND_CYCLE=8/8')
           PYCII_BOUND_CYCLE
 
       - name: CII native result successor / Incorporacion nativa revisada
