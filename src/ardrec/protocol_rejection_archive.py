@@ -2,10 +2,7 @@
 Not an authority, freshness anchor, or replacement for the native journal.
 """
 import json
-import os
 import re
-import secrets
-import stat
 
 from ardrec.clock_archive import ClockArchive, canonical, digest, pin, need
 from ardrec.messages import MessageError, decode_message, encode_message
@@ -81,14 +78,7 @@ def document(*, context, request, query, response, result, error_code):
 class ProtocolRejectionArchive(ClockArchive):
     """Private content-addressed archive, separate from clock receipt objects."""
     def _read(self, reference):
-        need(self._fd is not None,'closed');pin(reference)
-        fd=os.open(reference+'.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=self._fd)
-        with os.fdopen(fd,'rb') as stream:
-            s=os.fstat(stream.fileno())
-            need(stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid() and stat.S_IMODE(s.st_mode)==0o600 and 0<s.st_size<=MAX_OBJECT,'protocol_object_policy')
-            raw=stream.read(MAX_OBJECT+1)
-            need(len(raw)==s.st_size and digest(raw)==reference,'protocol_object_digest')
-        return raw
+        return self._read_object(reference, MAX_OBJECT)
 
     def recover(self, reference):
         raw=self._read(reference);doc=json.loads(raw)
@@ -104,18 +94,7 @@ class ProtocolRejectionArchive(ClockArchive):
 
     def record(self, **kwargs):
         need(self._fd is not None,'closed')
-        data=canonical(document(**kwargs));need(len(data)<=MAX_OBJECT,'protocol_object_size')
-        reference=digest(data);temp='.stage-'+secrets.token_hex(16)
-        fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_CLOEXEC,0o600,dir_fd=self._fd)
-        try:
-            with os.fdopen(fd,'wb') as stream:
-                stream.write(data);stream.flush();os.fsync(stream.fileno())
-            try:os.link(temp,reference+'.json',src_dir_fd=self._fd,dst_dir_fd=self._fd,follow_symlinks=False)
-            except FileExistsError:need(self._read(reference)==data,'protocol_collision')
-            os.fsync(self._fd);need(self._read(reference)==data,'protocol_readback')
-            return reference
-        finally:
-            os.unlink(temp,dir_fd=self._fd);os.fsync(self._fd)
+        return self._record_bytes(canonical(document(**kwargs)), MAX_OBJECT)
 
 
 def _context(store, attempt_id, technical_head_before):

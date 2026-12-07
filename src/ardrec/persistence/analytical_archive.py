@@ -13,6 +13,7 @@ from ardrec.analytical_references import (
     MAX_BYTES, MAX_OBJECTS, ROLES, ResolvedReferences, canonical, decode,
     fields, fingerprint, resolve_references,
 )
+from ._atomic_install import rename_noreplace
 from .codec import StorageError, require
 
 FORMAT = 'ardrec-analytical-archive-1'
@@ -272,7 +273,10 @@ class AnalyticalArchive:
                 pass
             else:
                 raise StorageError('archive_conflict')
-            os.rename(temporary, snapshot, src_dir_fd=self._root, dst_dir_fd=self._root)
+            try:
+                rename_noreplace(self._root, temporary, snapshot)
+            except FileExistsError as error:
+                raise StorageError('archive_conflict') from error
             self._fault('after_install')
             os.fsync(self._root)
             self._fault('root_synced')
@@ -350,7 +354,10 @@ class AnalyticalArchive:
                 pass
             else:
                 raise StorageError('model_commit_conflict')
-            os.rename(temporary, filename, src_dir_fd=self._root, dst_dir_fd=self._root)
+            try:
+                rename_noreplace(self._root, temporary, filename)
+            except FileExistsError as error:
+                raise StorageError('model_commit_conflict') from error
             self._fault('after_model_commit')
             os.fsync(self._root)
             require(self.load_model_commit(expected_sha256) == document, 'model_commit_readback')

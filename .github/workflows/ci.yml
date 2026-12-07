@@ -43,6 +43,34 @@ jobs:
 
       - name: Verificar empaquetado / Verify packaging
         run: python scripts/verificar_ci.py python
+      - name: CII A9 instalacion atomica / Atomic installation
+        run: |
+          PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_atomic_install.py')
+          if loader.errors or suite.countTestCases() != 7:
+              raise SystemExit('CII_A9_DISCOVERY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 7 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_A9_FAIL')
+          print('CII_A9_ATOMIC_INSTALL=7/7')
+          PYCIIA9
+      - name: CII AL-04 durable retention / Custodia temporal durable
+        run: |
+          PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIAL04'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_al04_archive.py')
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit('CII_AL04_DISCOVERY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 8 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_AL04_FAIL')
+          print('CII_AL04_RETENTION=8/8')
+          PYCIIAL04
       - name: E3 semantic persistence and interrupted recovery
         run: |
           PYTHONPATH=src:lab/tests python3 -B - <<'PYE3'
@@ -251,6 +279,35 @@ jobs:
               raise SystemExit("AL06_RESULT_FAIL")
           print("AL06_RESULT_REVIEWED_INCORPORATION=10/10")
           PYAL06RESULT
+
+      - name: CII A9I structural recovery / Recuperacion de incorporacion
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIA9I'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_reviewed_result_recovery.py')
+          if loader.errors or suite.countTestCases() != 5:
+              raise SystemExit('CII_A9I_DISCOVERY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 5 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_A9I_FAIL')
+          print('CII_A9I_RECOVERY=5/5')
+          PYCIIA9I
+
+      - name: CII retained analytical TUI / Consulta integrada DEV
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_TUI'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_cii_retained_tui.py")
+          if loader.errors or suite.countTestCases() != 5:
+              raise SystemExit("CII_TUI_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("CII_TUI_FAIL")
+          print("CII_TUI=5/5")
+          PYCII_TUI
 
       - name: AL-06 reconciled documentary provenance / Procedencia documental conciliada
         run: |
@@ -2364,6 +2421,20 @@ jobs:
               raise SystemExit("AL07_BOUND_FAIL")
           print("AL07_FROZEN_RECONCILIATION=12/12")
           PYAL07BOUND
+
+      - name: CII AL07 frozen material / Material congelado de conciliacion
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIAL07'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_cii_frozen_material.py")
+          if loader.errors or suite.countTestCases() != 11:
+              raise SystemExit("CII_AL07_MATERIAL_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 11 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("CII_AL07_MATERIAL_FAIL")
+          print("CII_AL07_MATERIAL=11/11")
+          PYCIIAL07
 
       - name: Comparar Python-Rust P8 R7 / Compare P8 R7 deny-only diagnostics
         run: |

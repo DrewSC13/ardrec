@@ -1,0 +1,5 @@
+# CII-DEV09-0005 — Consulta integrada del ciclo retenido / Retained cycle consultation
+
+ES: La CLI admite `--ciclo-analitico --tui` sobre el mismo expediente fijado que utiliza la consulta textual y JSON. La TUI muestra A1–A10 retenidos, selección A4, recuperación A5, historia y correspondencia por servicio. No inicia un nuevo ciclo, reserva, consulta técnica, publicación o ejecución. Antes de presentar comprueba los sellos y los vínculos entre las secciones del informe reconstruido. Es una comprobación de presentación, no una acreditación independiente de un informe fabricado. La fuente de verdad permanece en el replay nativo de `query`. Los resultados matemáticos hipotéticos siguen separados de Rf confirmado. DEV08/09/10/11, AL04/06/07 permanecen OPEN y P8 NO-GO.
+
+EN: The existing retained native query now supports the integrated cycle in the line-oriented TUI. Presentation checks bind the replayed report to its sections and service identities. The same read-only replay feeds text, JSON and TUI; no dispatch, physical observation, risk publication or functional operational acceptance is claimed.

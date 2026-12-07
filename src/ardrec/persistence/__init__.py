@@ -21,6 +21,7 @@ from .codec import (
     parse, require, unpack,
 )
 
+from ._atomic_install import rename_noreplace
 from .generation_custody import SimulatedCustody
 
 FORMAT = "ardrec-store-1"
@@ -355,8 +356,7 @@ class DurableStore:
         if creating:
             require(marker is None and self._custody.inspect(None) == "SIMULATED_MATCH", "custody_genesis_invalid")
             temp = self._temp(self._root, binding, "custody_marker")
-            os.link(temp, "CUSTODY", src_dir_fd=self._root, dst_dir_fd=self._root, follow_symlinks=False)
-            os.unlink(temp, dir_fd=self._root)
+            rename_noreplace(self._root, temp, "CUSTODY")
             os.fsync(self._root)
         else:
             require(marker == binding, "custody_binding_mismatch")
@@ -472,10 +472,10 @@ class DurableStore:
         name = sha + ".json"
         temp = self._temp(folder, raw, folder_name)
         try:
-            os.link(temp, name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+            rename_noreplace(folder, temp, name)
         except FileExistsError:
             require(self._read(folder, name) == raw, "object_collision")
-        os.unlink(temp, dir_fd=folder)
+            os.unlink(temp, dir_fd=folder)
         self._fault(folder_name + ":installed")
         os.fsync(folder)
         self._fault(folder_name + ":durable")

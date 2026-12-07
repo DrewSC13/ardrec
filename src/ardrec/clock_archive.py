@@ -9,6 +9,7 @@ import secrets
 import stat
 
 from ardrec import clock_review
+from ardrec.persistence._atomic_install import rename_noreplace
 
 SCHEMA = 'ardrec-al04-clock-archive-1'
 MAX_OBJECT = 32768
@@ -81,17 +82,16 @@ def document(raw, context, capture):
 
 
 class ClockArchive:
-    """Owner-only directory. Publish one immutable object with fsync + link.
+    """Owner-only directory. Publish one immutable object without replacement.
 
     Not an independent freshness anchor; same-UID deletion/rollback remains possible.
     A returned digest must be retained independently to detect a missing object.
     """
     def __init__(self, path):
-        self.path = Path(path)
+        self.path = Path(os.path.abspath(path))
         self._fd = os.open(self.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         try:
-            s = os.fstat(self._fd)
-            need(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700, 'directory_policy')
+            self._check_directory()
         except BaseException:
             self.close()
             raise
@@ -115,17 +115,77 @@ class ClockArchive:
     def __enter__(self): return self
     def __exit__(self, *args): self.close()
 
-    def _read(self, reference):
+    def _check_directory(self):
         need(self._fd is not None, 'closed')
+        opened = os.fstat(self._fd)
+        current = os.stat(self.path, follow_symlinks=False)
+        need(stat.S_ISDIR(opened.st_mode) and opened.st_uid == os.geteuid()
+             and stat.S_IMODE(opened.st_mode) == 0o700, 'directory_policy')
+        need((opened.st_dev, opened.st_ino) == (current.st_dev, current.st_ino),
+             'directory_replaced')
+
+    @staticmethod
+    def _identity(s):
+        return (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid,
+                s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+
+    def _read_object(self, reference, limit):
+        self._check_directory()
         pin(reference)
-        fd = os.open(reference+'.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=self._fd)
+        name = reference + '.json'
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                     dir_fd=self._fd)
         with os.fdopen(fd, 'rb') as f:
-            s = os.fstat(f.fileno())
-            need(stat.S_ISREG(s.st_mode) and s.st_uid == os.geteuid() and
-                 stat.S_IMODE(s.st_mode) == 0o600 and 0 < s.st_size <= MAX_OBJECT, 'object_policy')
-            raw = f.read(MAX_OBJECT+1)
-            need(len(raw) == s.st_size and digest(raw) == reference, 'object_digest')
+            before = os.fstat(f.fileno())
+            need(stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid()
+                 and before.st_nlink == 1 and stat.S_IMODE(before.st_mode) == 0o600
+                 and 0 < before.st_size <= limit, 'object_policy')
+            raw = f.read(limit + 1)
+            need(len(raw) == before.st_size and digest(raw) == reference, 'object_digest')
+            os.fsync(f.fileno())
+            os.fsync(self._fd)
+            after = os.fstat(f.fileno())
+            current = os.stat(name, dir_fd=self._fd, follow_symlinks=False)
+            need(self._identity(before) == self._identity(after) == self._identity(current),
+                 'object_changed')
+            self._check_directory()
         return raw
+
+    def _read(self, reference):
+        return self._read_object(reference, MAX_OBJECT)
+
+    def _record_bytes(self, data, limit):
+        self._check_directory()
+        need(type(data) is bytes and 0 < len(data) <= limit, 'object_size')
+        reference = digest(data)
+        temp = '.stage-' + secrets.token_hex(16)
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600, dir_fd=self._fd)
+        installed = False
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            self._check_directory()
+            try:
+                rename_noreplace(self._fd, temp, reference + '.json')
+                installed = True
+            except FileExistsError:
+                need(self._read(reference) == data, 'collision')
+            if not installed:
+                os.unlink(temp, dir_fd=self._fd)
+                temp = None
+            os.fsync(self._fd)
+            need(self._read(reference) == data, 'readback')
+            return reference
+        finally:
+            # A successful rename consumed the temporary name. Never unlink
+            # the final object on an uncertain acknowledgement or sync failure.
+            if not installed and temp is not None:
+                os.unlink(temp, dir_fd=self._fd)
+                os.fsync(self._fd)
 
     def recover(self, reference):
         """Never promote a stored classification without re-running the review."""
@@ -141,22 +201,4 @@ class ClockArchive:
 
     def record(self, raw, *, context, capture):
         need(self._fd is not None, 'closed')
-        data = canonical(document(raw, context, capture))
-        need(len(data) <= MAX_OBJECT, 'object_size')
-        reference = digest(data)
-        temp = '.stage-'+secrets.token_hex(16)
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     0o600, dir_fd=self._fd)
-        try:
-            with os.fdopen(fd, 'wb') as f:
-                f.write(data); f.flush(); os.fsync(f.fileno())
-            try:
-                os.link(temp, reference+'.json', src_dir_fd=self._fd, dst_dir_fd=self._fd, follow_symlinks=False)
-            except FileExistsError:
-                need(self._read(reference) == data, 'collision')
-            os.fsync(self._fd)
-            need(self._read(reference) == data, 'readback')
-            return reference
-        finally:
-            os.unlink(temp, dir_fd=self._fd)
-            os.fsync(self._fd)
+        return self._record_bytes(canonical(document(raw, context, capture)), MAX_OBJECT)

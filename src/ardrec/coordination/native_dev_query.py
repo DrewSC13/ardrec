@@ -963,21 +963,80 @@ def render(report):
     lines.extend([f"SOPORTES={report['content_bound_supports']} PARAMETROS={report['content_bound_parameter_pairs']}",'A6=ND RF_CONFIRMADO=ND P8=NO-GO DESPACHO=NO','FRESCURA_FISICA=NO ACREDITADA',f"REPORT_SHA256={report['sha256']}"])
     return '\n'.join(lines)+'\n'
 
+def _tui_cycle(report):
+    """Validate presentation bindings, not a new source or admission route."""
+    from copy import deepcopy
+    report = deepcopy(report)
+    cycle = report['analytical_cycle']
+    history = report['analytical_history']
+    decision = report['decision_review']
+    for doc in (report, cycle, history, decision):
+        need(type(doc) is dict and doc.get('sha256') == digest(
+            {k:v for k,v in doc.items() if k != 'sha256'}), 'A10_TUI_REPORT_PIN')
+    need(cycle['scope'] == 'RETAINED_READ_ONLY_NOT_OPERATIONAL_ACCEPTANCE' and
+         report['scope'] == 'RETAINED_DEV_SNAPSHOT_ONLY' and
+         all(cycle[k] == report[k] for k in MODEL_CONTEXT) and
+         cycle['consumer_sha256'] == report['consumer_sha256'] and
+         cycle['provenance_sha256'] == report['provenance_sha256'] and
+         cycle['receipt_material_sha256'] == report['receipt_material_sha256'] and
+         cycle['history_sha256'] == history['sha256'] and
+         cycle['decision_sha256'] == decision['sha256'], 'A10_TUI_CYCLE_CONTEXT')
+    need(report['operational_dispatch'] is False and report['confirmed_rf'] is None and
+         type(report['physical_observations']) is int and report['physical_observations'] == 0 and
+         report['live_freshness_accredited'] is False and report['p8'] == 'NO-GO' and
+         cycle['a5_new_reservation'] is False and cycle['a9_new_publication'] is False and
+         cycle['technical_truth_accredited'] is False and cycle['operational_dispatch'] is False and
+         cycle['confirmed_rf'] is None and cycle['p8'] == 'NO-GO' and
+         cycle['a4']['selected'] is None and cycle['a4']['eligible_count'] == 0 and
+         cycle['recovery_action'] == report['recovery_action'] and
+         cycle['pending_attempts'] == report['pending_attempts'] and
+         cycle['unpublished_candidate'] == report['unpublished_candidate'], 'A10_TUI_BOUNDARY')
+    units = {u['service_scenario_id']:u for u in report['services']}
+    rows = {u['service_scenario_id']:u for u in cycle['services']}
+    need(len(units) == len(report['services']) == len(rows) == len(cycle['services']) and
+         set(units) == set(rows), 'A10_TUI_SERVICE_SCOPE')
+    for sid,u in units.items():
+        row = rows[sid]
+        need(row['a2_characterization_sha256'] == u['role_pins']['characterization'] and
+             row['a3_dispatch_allowed'] is False and u['dispatch_allowed'] is False and
+             row['a5_incorporated_case_executions'] == u['incorporated_case_executions'] and
+             row['a7_rf_candidate'] is None and row['a7_confirmed_rf'] is None and
+             row['a8_closure_sha256'] == u['closure']['sha256'] and
+             u['confirmed_rf'] is None, 'A10_TUI_SERVICE_BINDING')
+    return report, rows
+
+
 def run_tui(report):
     """Line-oriented consultation of the already verified retained snapshot."""
+    cycle_rows = None
+    if 'analytical_cycle' in report:
+        report, cycle_rows = _tui_cycle(report)
     print('ARDREC / A10 / TUI NATIVA DEV RETENIDA')
     print(f"GENERACION={report['generation']} HEAD={report['head_sha256']} P8=NO-GO")
+    if cycle_rows is not None:
+        print('MODO=CICLO_RETENIDO_SOLO_LECTURA A6=ND RF_CONFIRMADO=ND DESPACHO=NO')
+        print('REPORT_SHA256='+report['sha256'])
     while True:
-        print('Servicios: '+', '.join(f"{i+1}={u['service_scenario_id']}" for i,u in enumerate(report['services']))+' | a=intentos | r=resumen'+(' | p=preparacion' if 'preparation' in report else '')+(' | d=decision' if 'decision_review' in report else '')+(' | h=hipotesis' if 'hypothesis_review' in report else '')+' | q=salir',flush=True)
+        menu = (' | c=ciclo | g=historial | k=conciliacion' if cycle_rows is not None else '')
+        print('Servicios: '+', '.join(f"{i+1}={u['service_scenario_id']}" for i,u in enumerate(report['services']))+' | a=intentos | r=resumen'+(' | p=preparacion' if 'preparation' in report else '')+(' | d=decision' if 'decision_review' in report else '')+(' | h=hipotesis' if 'hypothesis_review' in report else '')+menu+' | q=salir',flush=True)
         try: key=input('A10> ').strip()
         except EOFError: return
         if key=='q': return
         if key=='r': print(render(report),end='');continue
-        if key=='p' and 'preparation' in report: rows=report['preparation']['rows']
+        if key=='c' and cycle_rows is not None:
+            cycle = report['analytical_cycle']
+            rows = [{'a4':cycle['a4'],'recovery_action':cycle['recovery_action'],
+                     'sha256':cycle['sha256'],'p8':cycle['p8'],'confirmed_rf':None,
+                     'operational_dispatch':False}, *cycle['services']]
+        elif key=='g' and cycle_rows is not None: rows=[report['analytical_history']]
+        elif key=='k' and cycle_rows is not None: rows=[report['analytical_cycle']['a5_recovery']]
+        elif key=='p' and 'preparation' in report: rows=report['preparation']['rows']
         elif key=='d' and 'decision_review' in report: rows=report['decision_review']['rows']
         elif key=='h' and 'hypothesis_review' in report: rows=report['hypothesis_review']['services']
         elif key=='a': rows=report['attempts']
-        elif key.isascii() and key.isdigit() and len(key)<=4 and 1<=int(key)<=len(report['services']): rows=[report['services'][int(key)-1]]
+        elif key.isascii() and key.isdigit() and len(key)<=4 and 1<=int(key)<=len(report['services']):
+            unit = report['services'][int(key)-1]
+            rows = [unit] if cycle_rows is None else [unit, cycle_rows[unit['service_scenario_id']]]
         else: print('CONSULTA_NO_RECONOCIDA');continue
         for row in rows: print(json.dumps(row,ensure_ascii=True,sort_keys=True,separators=(',',':')))
 
@@ -1199,7 +1258,7 @@ def main(argv=None):
         prepared=read_plan_context(*args) if args[0] is not None else None
         need((a.hipotesis is None)==(a.hipotesis_sha256 is None),'A10_HYPOTHESIS_ARGUMENTS')
         model_input=read_hypotheses(a.hipotesis,a.hipotesis_sha256) if a.hipotesis is not None else None
-        need(not a.ciclo_analitico or not (a.preparacion or a.tui), 'A10_CYCLE_MODE')
+        need(not a.ciclo_analitico or not a.preparacion, 'A10_CYCLE_MODE')
         need((a.recibo_modelo_sha256 is not None) == (a.recuperar_modelo is not None), 'A10_MODEL_BATCH_PIN_ARGUMENT')
         need((a.checkpoint_sha256 is not None) == (a.avanzar_recuperacion is not None), 'A10_RECOVERY_PIN_ARGUMENT')
         if a.avanzar_recuperacion is not None:

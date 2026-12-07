@@ -64,7 +64,7 @@ class ClockArchiveTests(unittest.TestCase):
         ref=self.record();(self.path/(ref+'.json')).unlink()
         with self.assertRaises(FileNotFoundError):self.a.recover(ref)
     def test_failed_publish_no_confirmed_object(self):
-        with patch.object(os,'link',side_effect=OSError('injected')):
+        with patch.object(archive,'rename_noreplace',side_effect=OSError('injected')):
             with self.assertRaises(OSError):self.record()
         self.assertEqual(list(self.path.iterdir()),[])
     def test_insecure_directory_rejected(self):

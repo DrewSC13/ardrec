@@ -15,6 +15,8 @@ from ardrec.messages import decode_message
 from ardrec.reconciliation import inspect_recovery
 
 SCHEMA = 'ardrec-al07-frozen-reconciliation-1'
+MATERIAL_SCHEMA = 'ardrec-al07-frozen-reconciliation-2'
+MATERIAL_FIELDS = {'profile', 'parameters'}
 MAX_NS = 60_000_000_000
 FIELDS = {'schema','scope','pid','uid','gid','boot_id','start_ticks','issued_ns','expires_ns',
           'source_head','source_tree','operator_id','operator_profile_sha256',
@@ -64,15 +66,18 @@ def fingerprint(v):
 
 class FrozenReconciliation:
     """One-use local reconciliation binding; revocation is process-local."""
-    def __init__(self, raw, *, expected_sha256, operator_profile):
+    def __init__(self, raw, *, expected_sha256, operator_profile, material_root=None):
         fingerprint(expected_sha256)
         need(type(raw) is bytes and 0<len(raw)<=16384 and digest(raw)==expected_sha256,'policy_pin')
         try:
             d=json.loads(raw)
-            need(type(d) is dict and set(d)==FIELDS and canonical(d)==raw,'policy_schema')
+            need(type(d) is dict and canonical(d)==raw,'policy_schema')
+            fields = FIELDS | {'materials'} if d.get('schema') == MATERIAL_SCHEMA else FIELDS
+            need(set(d)==fields,'policy_schema')
         except (TypeError,ValueError,RecursionError) as e:
             raise BindingError('al07_binding_policy_schema') from e
-        need(d['schema']==SCHEMA and d['scope']=='RECONCILIATION_ONLY','scope')
+        need(d['schema'] in (SCHEMA, MATERIAL_SCHEMA) and d['scope']=='RECONCILIATION_ONLY','scope')
+        need((d['schema']==MATERIAL_SCHEMA)==(material_root is not None),'material_required')
         for k in ('operator_profile_sha256','configuration_sha256','analytical_head','technical_head','worker_sha256','request_sha256','query_sha256','payload_sha256'):
             fingerprint(d[k])
         need(type(operator_profile) is bytes and digest(operator_profile)==d['operator_profile_sha256'],'profile_pin')
@@ -81,7 +86,59 @@ class FrozenReconciliation:
             need(type(d[k]) is type(v) and d[k]==v,'session_identity')
         f1.verify_profile(operator_profile,head=d['source_head'],tree=d['source_tree'],operator_uid=d['uid'],operator_id=d['operator_id'])
         self._raw=raw;self._pin=expected_sha256;self._revoked=Event();self._used=False
+        self._material_root = None if material_root is None else Path(material_root)
+        self._material_identity = None
         self._live()
+
+    def _verify_material(self, d):
+        """Recheck both retained artifacts; this is not profile authorization.
+
+        The independently pinned v2 policy binds symbolic references to exact
+        bytes. No arbitrary paths are accepted from the policy. The same local
+        directory and file identities must survive all guard checkpoints.
+        """
+        from ardrec.evidence.native_support_integrity import (
+            MAX_SUPPORT_BYTES, identity, open_private_root, read_support,
+        )
+        rows = d['materials']
+        need(type(rows) is dict and set(rows)==MATERIAL_FIELDS,'material_schema')
+        entries = {}
+        for role, ref_key in (('profile','profile_reference'), ('parameters','parameters_reference')):
+            row = rows[role]
+            need(type(row) is dict and set(row)=={'reference','sha256','byte_count'},'material_entry')
+            ref = row['reference']
+            need(type(ref) is str and bool(ref) and ref==d[ref_key],'material_reference')
+            pin = row['sha256']; fingerprint(pin)
+            if ref.startswith('sha256:'):
+                need(ref=='sha256:'+pin,'material_content_reference')
+            size = row['byte_count']
+            need(type(size) is int and 0<size<=MAX_SUPPORT_BYTES,'material_size')
+            entries[role] = (pin,size)
+
+        def root_identity(fd):
+            info = os.fstat(fd)
+            return (info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode)
+
+        root = self._material_root
+        with open_private_root(root) as fd:
+            base = root_identity(fd)
+            seen = {}
+            for role, (pin,size) in entries.items():
+                name = pin+'.bin'
+                before = identity(os.stat(name,dir_fd=fd,follow_symlinks=False))
+                need(read_support(fd,pin,size)==size,'material_read')
+                after = identity(os.stat(name,dir_fd=fd,follow_symlinks=False))
+                need(before==after,'material_changed')
+                seen[role] = after
+            for role,(pin,_) in entries.items():
+                need(identity(os.stat(pin+'.bin',dir_fd=fd,follow_symlinks=False))==seen[role],
+                     'material_changed')
+            with open_private_root(root) as current:
+                need(root_identity(current)==base==root_identity(fd),'material_root_changed')
+            material = (base,tuple(sorted(seen.items())))
+        need(self._material_identity is None or self._material_identity==material,
+             'material_identity_changed')
+        self._material_identity = material
 
     def _live(self):
         need(not self._revoked.is_set(),'revoked')
@@ -89,6 +146,18 @@ class FrozenReconciliation:
         d=json.loads(self._raw)
         need(d['issued_ns']<=time.monotonic_ns()<d['expires_ns'],'expired')
         need(all(type(d[k]) is type(v) and d[k]==v for k,v in local_identity().items()),'session_identity')
+        if d['schema']==MATERIAL_SCHEMA:
+            try:
+                self._verify_material(d)
+            except (OSError, ValueError, TypeError, RecursionError) as error:
+                self._revoked.set()
+                if isinstance(error, BindingError):
+                    raise
+                raise BindingError('al07_binding_material_unavailable') from error
+            # A slow material read must not extend the original validity window.
+            need(not self._revoked.is_set(),'revoked')
+            need(d['issued_ns']<=time.monotonic_ns()<d['expires_ns'],'expired')
+            need(all(type(d[k]) is type(v) and d[k]==v for k,v in local_identity().items()),'session_identity')
         return d
 
     def revoke(self):
