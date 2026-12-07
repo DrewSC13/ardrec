@@ -2529,6 +2529,18 @@ jobs:
           print('CII_PREPARATION_SUCCESSOR=5/5')
           PYCII_PREPARATION_SUCCESSOR
 
+      - name: CII same native lineage / Genealogia nativa unica
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIILINEAGE'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_native_lineage_acceptance.py')
+          if loader.errors or suite.countTestCases()!=2: raise SystemExit('CII_LINEAGE_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=2 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_LINEAGE_FAIL')
+          print('CII_NATIVE_LINEAGE=2/2')
+          PYCIILINEAGE
+
       - name: Comparar Python-Rust P8 R7 / Compare P8 R7 deny-only diagnostics
         run: |
           set -eu
