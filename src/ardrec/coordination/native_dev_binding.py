@@ -74,7 +74,80 @@ def prepare(plan, plan_pin, stored, stored_pin):
                  'a6': 'ND', 'confirmed_rf': None, 'p8': 'NO-GO'})
 
 
-def check_request(request, request_pin, binding, binding_pin, *, plan, plan_pin, stored, stored_pin, protocol):
+def prepared_slot_bytes(row, plan):
+    """Canonical prospective slots from the original R389 plan, not observations.
+
+    Protocol-specific material (data channel or share) must be supplied and
+    reviewed separately. These five slots cannot be replaced by aliases.
+    """
+    scope, _ = declarations(row, plan)
+    bound = session.binding(row, plan)
+    fixture = session.fixture_bytes(row['unit_id'],row['session_id'])
+    return {'authorization_ref':scope,
+            'target_ref':canonical({'schema':SCHEMA+'-target-intent',**bound,
+                  'peer_scope':'LOOPBACK','stored_identity':row['expected_stored_identity'],
+                  'image_chain_sha256':row['individualized_chain_sha256']}),
+            'session_ref':canonical({'schema':SCHEMA+'-session-intent',**bound}),
+            'resource_ref':fixture,
+            'fixture_digest_ref':canonical({'schema':SCHEMA+'-fixture-digest',**bound,
+                  'sha256':session.sha(fixture),'byte_count':len(fixture)})}
+
+
+def build_typed_preparation(*, plan, plan_pin, stored, stored_pin, protocol,
+                            identity_context, executable_bytes, version_text, protocol_material):
+    """Construct content-addressed PREPARATION documents from explicit source bytes.
+
+    The returned objects belong in the existing private material root. Nothing
+    is written, no attempt is reserved. The supplied version is declared and
+    the protocol-specific material is not evidence of runtime application.
+    The caller must independently pin the resulting profile/parameters before
+    freezing the native catalog; a later result must pass the historical review.
+    """
+    from ardrec.coordination import frozen_case_material as typed
+    from ardrec.analytical_references import identifier
+    session.verify_plan(plan,plan_pin,stored,stored_pin)
+    need(protocol in FAMILIES, 'TYPED_PROTOCOL')
+    row = next(r for r in plan['sessions'] if r['protocol']==protocol)
+    ctx = identity_context
+    need(type(ctx) is dict and set(ctx) == set(typed.CONTEXT), 'TYPED_CONTEXT')
+    for name,value in ctx.items():
+        if name=='configuration_sha256': typed.pin(value)
+        else: identifier(value)
+    need(ctx['service_scenario_id']==native_service_id(row) and ctx['attempt_id']==row['attempt_id']
+         and ctx['derived_case_id'].startswith(FAMILIES[protocol]+'-'), 'TYPED_PLAN_CONTEXT')
+    pid=FAMILIES[protocol]+'-BASE'
+    slots,contracts=typed.catalogue(); contract=contracts[pid]
+    common=prepared_slot_bytes(row,plan)
+    extra=set(slots[pid]['required_material_parameter_slots'])-set(common)
+    need(type(protocol_material) is dict and set(protocol_material)==extra, 'TYPED_PROTOCOL_MATERIAL')
+    need(type(version_text) is str and 0<len(version_text)<=256 and
+         all(32<=ord(ch)<=126 for ch in version_text), 'TYPED_VERSION_TEXT')
+    objects={}
+    def put(raw,cap=typed.MAX_SUPPORT_BYTES):
+        need(type(raw) is bytes and 0<len(raw)<=cap,'TYPED_SOURCE_SIZE')
+        h=typed.sha(raw)
+        need(h not in objects or objects[h]==raw,'TYPED_CONTENT_COLLISION')
+        objects[h]=raw
+        return {'sha256':h,'byte_count':len(raw)}
+    refs={name:put(raw) for name,raw in {**common,**protocol_material}.items()}
+    params=put(canonical({'schema':typed.PARAMETERS,'scope':typed.SCOPE,'identity':ctx,
+                          'profile_id':pid,'material_references':refs}))
+    exe=put(executable_bytes,typed.MAX_FROZEN_ARTIFACT_BYTES)
+    version=put(canonical({'schema':typed.VERSION,'scope':typed.SCOPE,'absolute_path':contract['candidate_binary'],
+                          'executable_sha256':exe['sha256'],'version_text':version_text}))
+    profile=put(canonical({'schema':typed.PROFILE,'scope':typed.SCOPE,'identity':ctx,'profile_id':pid,
+                        'source_profile_sha256':typed.PROFILE_SHA256,'source_contract_sha256':typed.CONTRACT_SHA256,
+                        'semantic_operation_id':contract['semantic_operation_id'],
+                        'required_control_atoms':contract['argument_contract']['required_control_atoms'],
+                        'declared_parameters_sha256':params['sha256'],
+                        'executable':{**exe,'absolute_path':contract['candidate_binary'],'version_record':version}}))
+    need(sum(map(len,objects.values()))<=typed.MATERIAL_LIMIT,'TYPED_TOTAL_BUDGET')
+    return ({k:{**desc,'reference':'sha256:'+desc['sha256']} for k,desc in
+             [('profile',profile),('parameters',params)]},objects)
+
+
+def check_request(request, request_pin, binding, binding_pin, *, plan, plan_pin, stored, stored_pin, protocol,
+                  typed_material=None, native_case=None):
     """Validate exact prospective identity of an existing native request.
     This function neither constructs a request nor calls the executor.
     """
@@ -92,9 +165,26 @@ def check_request(request, request_pin, binding, binding_pin, *, plan, plan_pin,
     need(request['service_scenario_id'] == row['native_service_id'] and request['attempt_id'] == row['attempt_id']
          and request['derived_case_id'].startswith(row['family_id']+'-'), 'REQUEST_IDENTITY')
     p = request['payload']
-    need(p['protocol'] == protocol and p['scope_reference'] == row['scope_reference']
-         and p['parameters_reference'] == row['parameters_reference'], 'REQUEST_REFERENCES')
-    return row
+    need(p['protocol'] == protocol and p['scope_reference'] == row['scope_reference'], 'REQUEST_REFERENCES')
+    if typed_material is None:
+        need(native_case is None and p['parameters_reference'] == row['parameters_reference'], 'REQUEST_REFERENCES')
+        return row
+    from ardrec.coordination import frozen_case_material as typed
+    need(type(typed_material) is dict and set(typed_material) == {'material_root','materials'}, 'TYPED_INPUT')
+    need(type(native_case) is dict and set(native_case) == set(typed.CONTEXT), 'TYPED_CONTEXT')
+    need(all(native_case[k] == request[k] for k in ('record_id','execution_id','service_scenario_id',
+                  'derived_case_id','attempt_id')) and request['versions']['sha256']==native_case['configuration_sha256'], 'TYPED_REQUEST_CONTEXT')
+    reviewed = typed.review_prepared(typed_material['material_root'],identity_context=native_case,
+                    protocol=protocol,materials=typed_material['materials'])
+    need(p['profile_reference'] == 'sha256:'+reviewed['profile_material_sha256'] and
+         p['parameters_reference'] == 'sha256:'+reviewed['parameters_sha256'], 'TYPED_REQUEST_REFERENCES')
+    planned = next(x for x in plan['sessions'] if x['protocol'] == protocol)
+    for role, raw_bytes in prepared_slot_bytes(planned,plan).items():
+        need(reviewed['material_references'][role] == {'sha256':session.sha(raw_bytes),'byte_count':len(raw_bytes)},
+             'TYPED_PLAN_SLOT:'+role)
+    return {**row,'typed_preparation_sha256':reviewed['sha256'],
+            'profile_reference':p['profile_reference'],'parameters_reference':p['parameters_reference'],
+            'typed_runtime_parameters_verified':False}
 
 
 def _published_case_binding(store, key, entry, catalog_pin, source_pin, *, prefix):
@@ -118,7 +208,7 @@ def _published_case_binding(store, key, entry, catalog_pin, source_pin, *, prefi
 
 def review_before_reservation(store, *, request, request_pin, binding, binding_pin,
                               plan, plan_pin, stored, stored_pin, protocol, catalog,
-                              catalog_pin, expected_head, expected_snapshot, expected_source):
+                              catalog_pin, expected_head, expected_snapshot, expected_source, typed_material=None):
     """Read-only review of a prospective request against the actual native generation.
 
     A structurally consistent request is not a grant. This function has no
@@ -129,8 +219,6 @@ def review_before_reservation(store, *, request, request_pin, binding, binding_p
     need(store.temporal_status == 'PASS', 'PRE_RESERVATION_TEMPORAL')
     report = consumers.consume(store, expected_head=expected_head,
                                expected_snapshot=expected_snapshot, expected_source=expected_source)
-    row = check_request(request, request_pin, binding, binding_pin, plan=plan,
-                        plan_pin=plan_pin, stored=stored, stored_pin=stored_pin, protocol=protocol)
     cat, index = provenance.validate_catalog(catalog, catalog_pin)
     need(all(cat[k] == report[k] for k in ('record_id','execution_id','configuration_sha256')),
          'PRE_RESERVATION_CONTEXT')
@@ -139,6 +227,12 @@ def review_before_reservation(store, *, request, request_pin, binding, binding_p
     key = (request['service_scenario_id'], request['derived_case_id'])
     need(key in index, 'PRE_RESERVATION_CATALOG')
     entry = index[key]
+    ctx = {**{k:cat[k] for k in ('record_id','execution_id','configuration_sha256')},
+           'service_scenario_id':key[0],'derived_case_id':key[1],
+           'condition_id':entry['condition_id'],'attempt_id':request['attempt_id']}
+    row = check_request(request, request_pin, binding, binding_pin, plan=plan,
+                        plan_pin=plan_pin, stored=stored, stored_pin=stored_pin, protocol=protocol,
+                        typed_material=typed_material, native_case=ctx if typed_material is not None else None)
     _published_case_binding(store,key,entry,catalog_pin,expected_source,prefix='PRE_RESERVATION')
     need(request['payload']['profile_reference']==entry['profile_reference']
          and request['payload']['parameters_reference']==entry['parameters_reference'],
@@ -149,6 +243,8 @@ def review_before_reservation(store, *, request, request_pin, binding, binding_p
     need(len(decisions)==1 and decisions[0]['technical_eligibility']=='ND'
          and decisions[0]['dispatch_allowed'] is False, 'PRE_RESERVATION_DECISION')
     blockers = list(decisions[0]['structural_blockers'])
+    if typed_material is not None:
+        blockers.append('TYPED_RUNTIME_PARAMETERS_UNACCREDITED')
     if any(a.identity['attempt_id']==request['attempt_id'] for a in store.state.attempts):
         blockers.append('ATTEMPT_ID_ALREADY_USED')
     facts = {'structural_readiness': Truth.FALSO if blockers else Truth.VERDADERO,
@@ -166,7 +262,9 @@ def review_before_reservation(store, *, request, request_pin, binding, binding_p
                                           'head_sha256','snapshot_sha256','source_sha256','current_state_sha256')},
                  'protocol':protocol,'session_id':row['session_id'],'attempt_id':row['attempt_id'],
                  'native_service_id':key[0],'derived_case_id':key[1],'condition_id':entry['condition_id'],
-                 'request_sha256':request_pin,'structural_blockers':sorted(set(blockers)),
+                 'request_sha256':request_pin,
+                 **({'typed_preparation_sha256':row['typed_preparation_sha256']} if typed_material is not None else {}),
+                 'structural_blockers':sorted(set(blockers)),
                  'remaining_declared_starts':decisions[0]['remaining_declared_starts'],
                  'facts':{k:v.value for k,v in facts.items()},'guard':guard.value,
                  'authority_issued':False,'physical_authority':False,'native_a5_reserved':False,

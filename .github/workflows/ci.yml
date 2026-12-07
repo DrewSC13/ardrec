@@ -2578,6 +2578,18 @@ jobs:
           print('CII_BOUND_CYCLE=8/8')
           PYCII_BOUND_CYCLE
 
+      - name: CII prospective typed binding / Vinculacion tipada previa a A5
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_PREPARED_TYPED'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_prospective_typed_binding.ProspectiveTypedTests'])
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_PREPARED_TYPED_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_PREPARED_TYPED_TESTS')
+          print('CII_PREPARED_TYPED=7/7')
+          PYCII_PREPARED_TYPED
+
       - name: CII native result successor / Incorporacion nativa revisada
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_RESULT_SUCCESSOR'

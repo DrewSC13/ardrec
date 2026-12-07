@@ -22,6 +22,7 @@ PROFILE = 'ardrec-al07-typed-case-profile-1'
 PARAMETERS = 'ardrec-al07-typed-case-parameters-1'
 VERSION = 'ardrec-al07-retained-client-version-1'
 REPORT = 'ardrec-al07-typed-case-material-review-1'
+PREPARED_REPORT = 'ardrec-al07-prepared-case-material-review-1'
 SCOPE = 'RETAINED_TYPED_MATERIAL_NOT_EXECUTABLE'
 PROFILE_SHA256 = 'fe0fae200ac031622d27020b77d38bd18a22e3ffaa0dd0f57ec4e9f01f284ce3'
 CONTRACT_SHA256 = 'f09e92f395928a52e3c826a11aeef8ed13acb07299b322d173cc03fcf55b4f41'
@@ -117,19 +118,43 @@ def catalogue():
 
 
 def review(material_root, *, policy, native_row, native_context):
-    """Replay profile, parameter, executable and named material bytes together.
+    """Replay incorporated material. Effective parameters remain mandatory."""
+    return _review(material_root, policy=policy, native_row=native_row,
+                   native_context=native_context, prepared=False)
 
-    `policy` and `native_row` come from the existing pinned AL-07 replay; the
-    producer checks their native ancestry before calling this function.
-    Exact parameters only in this version; no unreviewed substitution.
+
+def review_prepared(material_root, *, identity_context, protocol, materials):
+    """Validate frozen input bytes BEFORE a request/result exists.
+
+    Only content-addressed profile and parameter references are permitted.
+    No request/result hash, effective parameters or authority is synthesized.
     """
+    from ardrec.analytical_references import identifier
+    need(type(identity_context) is dict and set(identity_context) == set(CONTEXT), 'PREPARED_CONTEXT')
+    for name, value in identity_context.items():
+        if name == 'configuration_sha256': pin(value)
+        else: identifier(value)
+    need(type(protocol) is str and protocol in READ_PROFILES.values(), 'PREPARED_PROTOCOL')
+    need(type(materials) is dict and set(materials) == {'profile','parameters'}, 'PREPARED_MATERIAL')
+    for role, row in materials.items():
+        need(type(row) is dict and set(row) == REF_FIELDS | {'reference'} and
+             row['reference'] == 'sha256:' + pin(row['sha256']), 'PREPARED_CONTENT_REFERENCE')
+    ctx = deepcopy(identity_context)
+    policy = {k: ctx[k] for k in ('record_id','execution_id','configuration_sha256')}
+    policy.update(materials=deepcopy(materials), **{k+'_reference':v['reference'] for k,v in materials.items()})
+    return _review(material_root, policy=policy, native_row={**ctx,'protocol':protocol},
+                   native_context=ctx, prepared=True)
+
+
+def _review(material_root, *, policy, native_row, native_context, prepared):
     ctx = {k: native_context[k] if k in ('record_id', 'execution_id', 'configuration_sha256')
            else native_row[k] for k in CONTEXT}
     need(all(type(v) is str and v for v in ctx.values()), 'IDENTITY')
     pin(ctx['configuration_sha256'])
     need(all(policy[k] == ctx[k] for k in ('record_id', 'execution_id', 'configuration_sha256')),
          'POLICY_CONTEXT')
-    need(policy['request_sha256'] == native_row['request_sha256'], 'REQUEST_PIN')
+    if not prepared:
+        need(policy['request_sha256'] == native_row['request_sha256'], 'REQUEST_PIN')
     need(type(policy['materials']) is dict and set(policy['materials']) == {'profile', 'parameters'}, 'POLICY_MATERIAL')
     expected_rows = policy['materials']
     identities = {}; total = 0
@@ -184,7 +209,7 @@ def review(material_root, *, policy, native_row, native_context):
         params_pin = pin(expected_rows['parameters']['sha256'])
         need(profile['declared_parameters_sha256'] == params_pin
              and policy['parameters_reference'] == 'sha256:' + params_pin
-             and native_row['effective_parameters_reference'] == 'sha256:' + params_pin,
+             and (prepared or native_row['effective_parameters_reference'] == 'sha256:' + params_pin),
              'PARAMETER_SUBSTITUTION_NOT_REVIEWED')
         refs = params['material_references']
         names = slot['required_material_parameter_slots']
@@ -204,10 +229,12 @@ def review(material_root, *, policy, native_row, native_context):
             need(identity(os.stat(h + '.bin', dir_fd=fd, follow_symlinks=False)) == original, 'MATERIAL_CHANGED')
         with open_private_root(material_root) as current:
             need(root_id(current) == root_id(fd) == root_before, 'ROOT_CHANGED')
-    result = {'schema': REPORT, 'scope': SCOPE, 'identity': deepcopy(ctx), 'profile_id': pid,
+    result = {'schema': PREPARED_REPORT if prepared else REPORT, 'scope': SCOPE, 'identity': deepcopy(ctx), 'profile_id': pid,
               'profile_material_sha256': expected_rows['profile']['sha256'], 'parameters_sha256': params_pin,
               'source_profile_sha256': PROFILE_SHA256, 'source_contract_sha256': CONTRACT_SHA256,
-              'request_sha256': native_row['request_sha256'], 'report_sha256': native_row['report_sha256'],
+              **({'material_references': deepcopy(refs), 'effective_parameters_accredited': False,
+                  'native_a5_reserved': False} if prepared else
+                 {'request_sha256': native_row['request_sha256'], 'report_sha256': native_row['report_sha256']}),
               'semantic_operation_id': contract['semantic_operation_id'],
               'material_reference_names': list(names), 'material_bytes_verified': total,
               'executable_sha256': executable['sha256'], 'version_record_sha256': executable['version_record']['sha256'],
