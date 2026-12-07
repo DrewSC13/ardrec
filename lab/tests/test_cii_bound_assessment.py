@@ -36,7 +36,7 @@ class BoundAssessmentTests(unittest.TestCase):
               for name in slot['required_material_parameter_slots']}
         declared=wire({'schema':typed_material.PARAMETERS,'scope':typed_material.SCOPE,
                        'identity':ctx,'profile_id':pid,'material_references':refs})
-        exe=put(b'DEV FIXTURE CLIENT BYTES ONLY')
+        exe=put(self.scoped_executable.read_bytes() if getattr(self,'scoped',False) else b'DEV FIXTURE CLIENT BYTES ONLY')
         version=put(wire({'schema':typed_material.VERSION,'scope':typed_material.SCOPE,
                          'absolute_path':contract['candidate_binary'],'executable_sha256':exe['sha256'],
                          'version_text':'DECLARED FIXTURE NOT A LIVE VERSION'}))
@@ -85,9 +85,51 @@ class BoundAssessmentTests(unittest.TestCase):
             self.assertEqual(doc['classification']['status'],'REVIEWED')
         self.clock,self.material=clock,material
         self.entry={'attempt_id':request['attempt_id'],'receipt_sha256':answer.timing_archive_reference,'policy_sha256':pin}
+        if self.scoped:
+            self.capture_scoped(request,result,doc)
 
-    def prepare(self, *, typed=False):
-        self.typed=typed
+    def capture_scoped(self,request,result,doc):
+        # Actual local reconciliation, plus a separately observed benign process.
+        # The latter is not the process that produced the declared fixture outcome.
+        from ardrec.coordination import scoped_case_receipt as scoped
+        from test_cii_live_client_identity import LiveClientIdentityTests
+        from test_cii_dev_case_scope import CaseScopeTests
+        from test_cii_scope_custody import custody
+        child=LiveClientIdentityTests();self.addCleanup(child.doCleanups)
+        proc,client_args=child.child();binding=child.bind(client_args)
+        clock=doc['material_binding'];policy=clock['policy']
+        row={**{k:request[k] for k in ('service_scenario_id','derived_case_id','attempt_id')},
+             'condition_id':'COND-S01','protocol':request['payload']['protocol'],
+             'request_sha256':policy['request_sha256'],'report_sha256':clock['response_sha256'],
+             'effective_parameters_reference':result['payload']['outcome']['effective_parameters_reference']}
+        profile=typed_material.review(self.material,policy=policy,native_row=row,native_context=policy)
+        args=dict(policy=policy,native_row=row,native_context=policy,expected_review_sha256=profile['sha256'])
+        signing=CaseScopeTests();signing.setUp();self.addCleanup(signing.doCleanups)
+        signing.ctx=typed_material.case_scope_context(self.material,**args)
+        signing.now=datetime.now(timezone.utc).replace(microsecond=0);signing.mono=time.monotonic_ns();signing.set_documents()
+        custody_root,pins=custody(signing,self.clock.parent)
+        with clock_archive.ClockArchive(self.clock) as archive:
+            ref=archive.record_scoped_case(clock_reference=self.entry['receipt_sha256'],policy_sha256=self.entry['policy_sha256'],
+                material_root=self.material,native_row=row,native_context=policy,expected_review_sha256=profile['sha256'],
+                binding=binding,custody_root=custody_root,**pins)
+            doc=archive.recover_scoped_case(ref)
+            self.assertFalse(doc['actual_case_execution_accredited'])
+            self.assertEqual(doc['context'],signing.ctx)
+            # Exit before the later replay, proving historical replay needs no live PID.
+            proc.terminate();proc.wait(timeout=5)
+            self.assertEqual(archive.recover_scoped_case(ref),doc)
+        self.entry['scope_receipt_sha256']=ref
+
+    def prepare(self, *, typed=False, scoped=False):
+        self.typed=typed;self.scoped=scoped
+        if scoped:
+            from unittest.mock import patch
+            self.assertTrue(typed)
+            self.scoped_executable=Path('/usr/bin/sleep').resolve(strict=True)
+            slots,contracts=typed_material.catalogue();contracts=deepcopy(contracts)
+            contracts['SSH-T06-BASE']['candidate_binary']=str(self.scoped_executable)
+            patcher=patch.object(typed_material,'catalogue',return_value=(slots,contracts))
+            patcher.start();self.addCleanup(patcher.stop)
         fixture=read_fixture.ReadLifecycleTests();self.addCleanup(fixture.doCleanups)
         f,n,kw=fixture.prepare('SSH-T06',reconciled=True,reconcile_fixture=self.local_reply,
                                parameter_factory=self.typed_parameters if typed else None)
@@ -106,7 +148,7 @@ class BoundAssessmentTests(unittest.TestCase):
                                                         if r['documentary_link_verified']),
                 'positive_dimensions':[3,3,4,4]}]}
         pp=digest(policy)
-        receipt_set={'schema':engine.TYPED_RECEIPT_SET if typed else engine.RECEIPT_SET,'scope':engine.RECEIPT_SCOPE,
+        receipt_set={'schema':engine.SCOPED_RECEIPT_SET if scoped else engine.TYPED_RECEIPT_SET if typed else engine.RECEIPT_SET,'scope':engine.RECEIPT_SCOPE,
             'review_sha256':review['sha256'],'provenance_sha256':source['sha256'],'calibration_sha256':pp,
             'entries':[deepcopy(self.entry)]}
         args.update(expected_review_sha256=review['sha256'],calibration=policy,expected_calibration_sha256=pp,

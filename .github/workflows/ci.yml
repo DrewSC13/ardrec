@@ -2554,16 +2554,28 @@ jobs:
           print('CII_SCOPE_CUSTODY=7/7')
           PYCII_SCOPE_CUSTODY
 
+      - name: CII scoped receipt replay / Reconstruccion de recibo de alcance
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_SCOPED_RECEIPT'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_scoped_case_receipt.ScopedReceiptTests'])
+          if loader.errors or suite.countTestCases()!=6: raise SystemExit('CII_SCOPED_RECEIPT_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=6 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_SCOPED_RECEIPT_TESTS')
+          print('CII_SCOPED_RECEIPT=6/6')
+          PYCII_SCOPED_RECEIPT
+
       - name: CII integrated signed DEV cycle / Ciclo DEV vinculado
         run: |
-          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_BOUND_CYCLE'
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_BOUND_CYCLE'
           import unittest
           loader=unittest.TestLoader()
           suite=loader.discover('lab/tests',pattern='test_cii_bound_cycle.py')
-          if loader.errors or suite.countTestCases()!=5: raise SystemExit('CII_BOUND_CYCLE_DISCOVERY')
+          if loader.errors or suite.countTestCases()!=6: raise SystemExit('CII_BOUND_CYCLE_DISCOVERY')
           result=unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun!=5 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_BOUND_CYCLE_TESTS')
-          print('CII_BOUND_CYCLE=5/5')
+          if not result.wasSuccessful() or result.testsRun!=6 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_BOUND_CYCLE_TESTS')
+          print('CII_BOUND_CYCLE=6/6')
           PYCII_BOUND_CYCLE
 
       - name: CII native result successor / Incorporacion nativa revisada

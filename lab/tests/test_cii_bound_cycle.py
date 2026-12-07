@@ -30,13 +30,22 @@ class BoundCycleTests(unittest.TestCase):
     def test_typed_signed_cycle_actual_local_replay(self):
         self._cycle(typed=True)
 
-    def _cycle(self, *, typed):
+    def test_scoped_signed_cycle_actual_local_replay(self):
+        self._cycle(typed=True,scoped=True)
+
+    def _cycle(self, *, typed, scoped=False):
         f=fixtures.BoundAssessmentTests(); self.addCleanup(f.doCleanups)
-        fixture,args,before=f.prepare(typed=typed)
+        fixture,args,before=f.prepare(typed=typed,scoped=scoped)
         produced=engine.produce(fixture.path,**args)
         if typed:
-            self.assertEqual(produced['schema'],engine.TYPED_BOUND_REPORT)
-            self.assertEqual(produced['decisions'][0]['decision'],'CALIBRATED_TYPED_DOCUMENTARY_MATCH')
+            self.assertEqual(produced['schema'],engine.SCOPED_BOUND_REPORT if scoped else engine.TYPED_BOUND_REPORT)
+            self.assertEqual(produced['decisions'][0]['decision'],'CALIBRATED_SCOPED_DOCUMENTARY_MATCH' if scoped else 'CALIBRATED_TYPED_DOCUMENTARY_MATCH')
+            if scoped:
+                receipt=produced['bound_reconciliation_reviews'][0]['scoped_case_review']
+                self.assertTrue(receipt['historical_signatures_replayed'])
+                for key in ('technical_truth_accredited','durable_authorization_consumed','actual_case_execution_accredited','trust_root_accredited','operational_dispatch'):
+                    self.assertFalse(receipt[key])
+                self.assertIsNone(receipt['confirmed_rf'])
             material=produced['bound_reconciliation_reviews'][0]['typed_profile_material']
             self.assertTrue(material['profile_semantics_verified'])
             self.assertFalse(material['runtime_binary_identity_verified'])

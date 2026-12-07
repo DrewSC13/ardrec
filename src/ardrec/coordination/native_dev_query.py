@@ -889,7 +889,7 @@ def _bound_cycle_rows(cycle, units, bound):
              'A10_BOUND_REPORT_PIN')
     pin(bound['input_sha256'])
     need(bound['schema']==BOUND_REVIEW and bound['scope']=='RETAINED_SIGNED_DEV_ONLY' and
-         signed['schema']==engine.SIGNED and produced['schema'] in {engine.BOUND_REPORT, engine.TYPED_BOUND_REPORT} and
+         signed['schema']==engine.SIGNED and produced['schema'] in {engine.BOUND_REPORT, engine.TYPED_BOUND_REPORT, engine.SCOPED_BOUND_REPORT} and
          plan['schema']==engine.NUMERIC_TRANSITION and plan['signed_sha256']==signed['sha256'] and
          plan['producer_sha256']==produced['sha256'] and plan['consumer_sha256']==cycle['consumer_sha256'] and
          produced['provenance_sha256']==cycle['provenance_sha256'] and
@@ -1000,7 +1000,7 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                 args=_bound_arguments(bound_doc,kw,clone)
                 signed=engine.evaluate_signed(store_path,**args)
                 engine._sealed(signed,bound_doc['expected_signed_sha256'])
-                need(signed['producer']['schema'] in {engine.BOUND_REPORT, engine.TYPED_BOUND_REPORT},'A10_BOUND_PRODUCER')
+                need(signed['producer']['schema'] in {engine.BOUND_REPORT, engine.TYPED_BOUND_REPORT, engine.SCOPED_BOUND_REPORT},'A10_BOUND_PRODUCER')
                 plan=engine._numeric_plan(signed,v,characterizations,invocation_active=invocation_active)
                 bound={'schema':BOUND_REVIEW,'scope':'RETAINED_SIGNED_DEV_ONLY',
                        'input_sha256':bound_input[1],'signed':signed,'numeric_plan':plan,'p8':'NO-GO'}

@@ -217,12 +217,12 @@ class ClockArchive:
                 rename_noreplace(self._fd, temp, reference + '.json')
                 installed = True
             except FileExistsError:
-                need(self._read(reference) == data, 'collision')
+                need((self._read(reference) if limit == MAX_OBJECT else self._read_object(reference, limit)) == data, 'collision')
             if not installed:
                 os.unlink(temp, dir_fd=self._fd)
                 temp = None
             os.fsync(self._fd)
-            need(self._read(reference) == data, 'readback')
+            need((self._read(reference) if limit == MAX_OBJECT else self._read_object(reference, limit)) == data, 'readback')
             return reference
         finally:
             # A successful rename consumed the temporary name. Never unlink
@@ -301,3 +301,16 @@ class ClockArchive:
             original, doc['context'], doc['capture'])) == raw,
             'supervision_capture_reconstruction')
         return doc
+
+    def record_scoped_case(self, **kwargs):
+        """Capture through the existing live custody reviewer, no generic fact import."""
+        from ardrec.coordination import scoped_case_receipt
+        return scoped_case_receipt.capture(self, **kwargs)
+
+    def recover_scoped_case(self, reference):
+        """Strictly replay the distinct historical scoped-review object."""
+        from ardrec.coordination import scoped_case_receipt
+        raw = self._read_object(reference, scoped_case_receipt.MAX_OBJECT)
+        doc = json.loads(raw)
+        need(canonical(doc) == raw, 'scoped_case_canonical')
+        return scoped_case_receipt.replay(doc)

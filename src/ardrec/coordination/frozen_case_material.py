@@ -264,20 +264,15 @@ def review_live_client(material_root, *, policy, native_row, native_context,
         raise
 
 
-def case_scope_context(material_root, *, policy, native_row, native_context, expected_review_sha256):
-    """Derive the signed-scope preimage from existing verified material, not a permit.
+def historical_case_scope_context(material_root, *, policy, native_row, native_context, expected_review_sha256):
+    """Reconstruct the historical preimage from retained policy and material.
 
     The policy must be from the trusted local native context. The authorization
     envelope is separate from the material's authorization-intent reference.
-    This is a local review context, never a launcher or trust provisioning path.
+    Historical policy fields are not current process observations or authority.
     """
-    from ardrec.coordination import live_client_identity as live
     material = review(material_root, policy=policy, native_row=native_row, native_context=native_context)
     need(material['sha256'] == pin(expected_review_sha256), 'SCOPE_REVIEW_PIN')
-    current = {'pid':os.getpid(),'uid':os.geteuid(),'boot_id':live.boot_id(),
-               'start_ticks':int(Path('/proc/self/stat').read_text().rsplit(')',1)[1].split()[19])}
-    need(current['uid'] != 0 and all(type(policy[k]) is type(v) and policy[k] == v for k,v in current.items()),
-         'SCOPE_LOCAL_SESSION')
     item = policy['materials']['parameters']
     with open_private_root(material_root) as fd:
         params = parse(read_support(fd,item['sha256'],item['byte_count'],return_bytes=True))
@@ -285,8 +280,8 @@ def case_scope_context(material_root, *, policy, native_row, native_context, exp
          item['sha256'] == material['parameters_sha256'], 'SCOPE_PARAMETER_BINDING')
     ctx = {'identity':deepcopy(material['identity']),'source_head':policy['source_head'],
            'source_tree':policy['source_tree'],'native_head_sha256':policy['analytical_head'],
-           'operator_id':policy['operator_id'],'operator_uid':current['uid'],'boot_id':current['boot_id'],
-           'supervisor_pid':current['pid'],'supervisor_start_ticks':current['start_ticks'],
+           'operator_id':policy['operator_id'],'operator_uid':policy['uid'],'boot_id':policy['boot_id'],
+           'supervisor_pid':policy['pid'],'supervisor_start_ticks':policy['start_ticks'],
            'profile_id':material['profile_id'],'request_sha256':material['request_sha256'],
            'profile_material_sha256':material['profile_material_sha256'],'parameters_sha256':material['parameters_sha256'],
            'executable_sha256':material['executable_sha256'],
@@ -294,6 +289,17 @@ def case_scope_context(material_root, *, policy, native_row, native_context, exp
     from ardrec.coordination import dev_case_scope
     dev_case_scope._context(ctx)
     return ctx
+
+
+def case_scope_context(material_root, *, policy, native_row, native_context, expected_review_sha256):
+    """Current-session variant; historical replay never consults today's PID."""
+    from ardrec.coordination import live_client_identity as live
+    current = {'pid':os.getpid(),'uid':os.geteuid(),'boot_id':live.boot_id(),
+               'start_ticks':int(Path('/proc/self/stat').read_text().rsplit(')',1)[1].split()[19])}
+    need(current['uid'] != 0 and all(type(policy[k]) is type(v) and policy[k] == v for k,v in current.items()),
+         'SCOPE_LOCAL_SESSION')
+    return historical_case_scope_context(material_root, policy=policy, native_row=native_row,
+        native_context=native_context, expected_review_sha256=expected_review_sha256)
 
 
 def review_scoped_live_client(material_root, *, policy, native_row, native_context,
