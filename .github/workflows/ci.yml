@@ -2493,16 +2493,28 @@ jobs:
           print("CII_BOUND_ASSESSMENT=6/6")
           PYCIIA6BOUND
 
+      - name: CII typed AL07 source material / Material tipado AL07
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_TYPED_PROFILE'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_typed_case_material.py')
+          if loader.errors or suite.countTestCases()!=6: raise SystemExit('CII_TYPED_PROFILE_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=6 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_TYPED_PROFILE_FAIL')
+          print('CII_TYPED_PROFILE=6/6')
+          PYCII_TYPED_PROFILE
+
       - name: CII integrated signed DEV cycle / Ciclo DEV vinculado
         run: |
           ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_BOUND_CYCLE'
           import unittest
           loader=unittest.TestLoader()
           suite=loader.discover('lab/tests',pattern='test_cii_bound_cycle.py')
-          if loader.errors or suite.countTestCases()!=4: raise SystemExit('CII_BOUND_CYCLE_DISCOVERY')
+          if loader.errors or suite.countTestCases()!=5: raise SystemExit('CII_BOUND_CYCLE_DISCOVERY')
           result=unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.wasSuccessful() or result.testsRun!=4 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_BOUND_CYCLE_TESTS')
-          print('CII_BOUND_CYCLE=4/4')
+          if not result.wasSuccessful() or result.testsRun!=5 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_BOUND_CYCLE_TESTS')
+          print('CII_BOUND_CYCLE=5/5')
           PYCII_BOUND_CYCLE
 
       - name: CII native result successor / Incorporacion nativa revisada

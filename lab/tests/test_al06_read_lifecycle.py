@@ -26,13 +26,15 @@ from ardrec.initialization.integrated_preview import assemble_integrated_preview
 
 
 class ReadLifecycleTests(unittest.TestCase):
-    def prepare(self, fid='SSH-T06', *, bad=False, missing=False, reconciled=False, no_start=False, reconcile_fixture=None):
+    def prepare(self, fid='SSH-T06', *, bad=False, missing=False, reconciled=False, no_start=False, reconcile_fixture=None, parameter_factory=None):
         f=fixtures.AL06SemanticPublicationTests(); f.setUp(); self.addCleanup(f.doCleanups)
         protocol=reads.READ_FAMILIES[fid]; cid=fid+'-S01-01'
         request=deepcopy(FIXTURES['request']); result=deepcopy(FIXTURES['result_completed'])
         absent=deepcopy(FIXTURES['result_not_started'])
         for msg in (request,result,absent): msg['derived_case_id']=cid
         body=b'ARDREC-DEV-MODEL\x00\xff'; declared=b'declared fixture'; effective=b'effective fixture'
+        if parameter_factory is not None:
+            declared,effective=parameter_factory(f,deepcopy(request),fid)
         request['payload'].update(protocol=protocol,port={'ssh':22,'ftp':21,'smb':445}[protocol],
                                   parameters_reference=receipts.reference(declared))
         identity={'attempt_id':'ATT-1','request_sha256':sha256(encode_message(request)).hexdigest(),

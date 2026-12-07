@@ -19,6 +19,7 @@ SCHEMA = "ARDREC-R361-NATIVE-SUPPORT-INTEGRITY-v1"
 MANIFEST_SCHEMA = SCHEMA + "-manifest"
 
 MAX_SUPPORT_BYTES = 1024 * 1024
+MAX_FROZEN_ARTIFACT_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
 MAX_ENTRIES = 4096
 
@@ -142,14 +143,17 @@ def open_private_root(path):
         os.close(fd)
 
 
-def read_support(root_fd, pin, expected_size, *, return_bytes=False):
+def read_support(root_fd, pin, expected_size, *, return_bytes=False, frozen_artifact=False):
 
     require(type(return_bytes) is bool, "SUPPORT_RETURN_TYPE_INVALID")
+    require(type(frozen_artifact) is bool and not (frozen_artifact and return_bytes),
+            "SUPPORT_ARTIFACT_MODE_INVALID")
+    limit = MAX_FROZEN_ARTIFACT_BYTES if frozen_artifact else MAX_SUPPORT_BYTES
     fingerprint(pin)
 
     require(
         type(expected_size) is int
-        and 0 <= expected_size <= MAX_SUPPORT_BYTES,
+        and 0 <= expected_size <= limit,
         "SUPPORT_SIZE_DOMAIN_INVALID",
     )
 
@@ -198,7 +202,7 @@ def read_support(root_fd, pin, expected_size, *, return_bytes=False):
 
             require(
                 observed_size <= expected_size
-                and observed_size <= MAX_SUPPORT_BYTES,
+                and observed_size <= limit,
                 "SUPPORT_SIZE_LIMIT_EXCEEDED",
             )
 

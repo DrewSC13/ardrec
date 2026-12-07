@@ -19,7 +19,9 @@ from ardrec.evidence import native_support_integrity as support
 POLICY = 'ardrec-al07-read-assessment-calibration-1'
 REPORT = 'ardrec-al07-read-assessment-producer-1'
 BOUND_REPORT = 'ardrec-al07-read-assessment-producer-2'
+TYPED_BOUND_REPORT = 'ardrec-al07-read-assessment-producer-3'
 RECEIPT_SET = 'ardrec-al07-bound-receipt-set-1'
+TYPED_RECEIPT_SET = 'ardrec-al07-bound-receipt-set-2'
 RECEIPT_SCOPE = 'LOCAL_DOCUMENTARY_CORRELATION_ONLY'
 SIGNED = 'ardrec-al07-read-assessment-signed-review-1'
 SCOPE = 'DEV_RETAINED_READ_CONTRACT_NOT_PHYSICAL_ADMISSION'
@@ -100,7 +102,7 @@ def _review_receipt_set(store, archive, *, receipt_set, expected_receipt_set_sha
     _sealed(review, review['sha256']); _sealed(source, source['sha256'])
     need(type(receipt_set) is dict and set(receipt_set) == {'schema','scope',
          'review_sha256','provenance_sha256','calibration_sha256','entries'} and
-         receipt_set['schema'] == RECEIPT_SET and receipt_set['scope'] == RECEIPT_SCOPE and
+         receipt_set['schema'] in {RECEIPT_SET, TYPED_RECEIPT_SET} and receipt_set['scope'] == RECEIPT_SCOPE and
          digest(receipt_set) == expected_receipt_set_sha256, 'RECEIPT_SET_PIN')
     need(receipt_set['review_sha256'] == review['sha256'] and
          receipt_set['provenance_sha256'] == source['sha256'] and
@@ -115,6 +117,8 @@ def _review_receipt_set(store, archive, *, receipt_set, expected_receipt_set_sha
     need(len(by_attempt) == len(rows), 'RECEIPT_NATIVE_DUPLICATE')
     entries = receipt_set['entries']
     need(type(entries) is list and len(entries) <= min(4096,len(rows)), 'RECEIPT_SET_INVENTORY')
+    typed_material = receipt_set['schema'] == TYPED_RECEIPT_SET
+    material_bytes = 0
     found = {}; receipt_pins = set()
     for entry in entries:
         need(type(entry) is dict and set(entry) == {'attempt_id','receipt_sha256','policy_sha256'},
@@ -141,6 +145,15 @@ def _review_receipt_set(store, archive, *, receipt_set, expected_receipt_set_sha
              item['external_freshness_accredited'] is False and item['confirmed_rf'] is None and
              item['operational_dispatch'] is False and item['p8']=='NO-GO' and
              item['clock_classification'] in {'REVIEWED','REVIEW_REQUIRED','REJECTED'}, 'RECEIPT_TERMINAL_BINDING')
+        if typed_material:
+            from ardrec.coordination import frozen_case_material as typed
+            retained = archive.recover(entry['receipt_sha256'])
+            profile_review = typed.review(material_root, policy=retained['material_binding']['policy'],
+                                          native_row=row, native_context=source)
+            material_bytes += profile_review['material_bytes_verified']
+            need(material_bytes <= typed.MATERIAL_LIMIT, 'TYPED_RECEIPT_SET_BUDGET')
+            item = {**{k:v for k,v in item.items() if k != 'sha256'}, 'typed_profile_material': profile_review}
+            item['sha256'] = digest(item)
         found[aid] = item; receipt_pins.add(entry['receipt_sha256'])
     need(store.head_sha256 == source['head_sha256'] and
          codec.digest(codec.canonical(codec.pack(store.state))) == source['state_sha256'], 'RECEIPT_NATIVE_CHANGED')
@@ -148,8 +161,9 @@ def _review_receipt_set(store, archive, *, receipt_set, expected_receipt_set_sha
 
 
 def _from_replayed_sources(review, source, catalog, catalog_pin, policy, policy_pin, *,
-                           bound_reviews=None, receipt_set_pin=None):
+                           bound_reviews=None, receipt_set_pin=None, typed_material=False):
     """Only called with reports rebuilt by the native source producers."""
+    need(type(typed_material) is bool and (not typed_material or bound_reviews is not None), 'TYPED_RECEIPT_MODE')
     need((bound_reviews is None)==(receipt_set_pin is None), 'RECEIPT_REPLAY_PAIR')
     if bound_reviews is not None:
         fingerprint(receipt_set_pin)
@@ -224,7 +238,8 @@ def _from_replayed_sources(review, source, catalog, catalog_pin, policy, policy_
                                         **{k: r[k] for k in admission.CANDIDATE_RECEIPT},
                                         'classification': 'POSITIVO_VALIDO', 'dimensions': deepcopy(cal['positive_dimensions'])})
                                     reason = ('CALIBRATED_DOCUMENTARY_MATCH' if bound_reviews is None else
-                                              'CALIBRATED_BOUND_DOCUMENTARY_MATCH')
+                                              ('CALIBRATED_TYPED_DOCUMENTARY_MATCH' if typed_material else
+                                               'CALIBRATED_BOUND_DOCUMENTARY_MATCH'))
             decisions.append({'service_scenario_id': sid, 'condition_id': cid,
                 'selected_revision_sha256': selected, 'decision': reason})
     assessment = {'schema': admission.CANDIDATE_INPUT, 'scope': admission.CANDIDATE_SCOPE,
@@ -237,7 +252,8 @@ def _from_replayed_sources(review, source, catalog, catalog_pin, policy, policy_
         'physical_origin_accredited': False, 'confirmed_rf': None, 'published_generation': None,
         'operational_dispatch': False, 'p8': 'NO-GO'}
     if bound_reviews is not None:
-        result.update(schema=BOUND_REPORT, receipt_set_sha256=receipt_set_pin,
+        result.update(schema=TYPED_BOUND_REPORT if typed_material else BOUND_REPORT,
+                      receipt_set_sha256=receipt_set_pin,
                       bound_reconciliation_reviews=[bound_reviews[k] for k in sorted(bound_reviews)])
     result['sha256'] = digest(result)
     return result
@@ -277,7 +293,8 @@ def produce(store_path, *, lifecycle_kwargs, expected_lifecycle_sha256, expected
                     source=source, calibration_pin=expected_calibration_sha256, material_root=material_root)
     return _from_replayed_sources(review, source, source_args['catalog'], source_args['expected_catalog_sha256'],
                                   calibration, expected_calibration_sha256, bound_reviews=bound,
-                                  receipt_set_pin=expected_receipt_set_sha256)
+                                  receipt_set_pin=expected_receipt_set_sha256,
+                                  typed_material=receipt_set is not None and receipt_set['schema']==TYPED_RECEIPT_SET)
 
 
 def verify(report, expected_report_sha256, store_path, **kwargs):
@@ -343,7 +360,7 @@ def _numeric_plan(signed, consumer, characterizations, *, invocation_active):
          signed['operational_dispatch'] is False and signed['p8'] == 'NO-GO', 'NUMERIC_SOURCE_BOUNDARY')
     produced = signed['producer']; _sealed(produced, produced['sha256'])
     candidate = produced['candidate']; _sealed(candidate, candidate['sha256'])
-    need(produced['schema'] in {REPORT, BOUND_REPORT} and produced['scope'] == SCOPE and
+    need(produced['schema'] in {REPORT, BOUND_REPORT, TYPED_BOUND_REPORT} and produced['scope'] == SCOPE and
          candidate['schema'] == admission.CANDIDATE_REPORT and candidate['scope'] == admission.CANDIDATE_SCOPE and
          produced['technical_truth_accredited'] is False and produced['physical_origin_accredited'] is False and
          produced['confirmed_rf'] is None and produced['published_generation'] is None and

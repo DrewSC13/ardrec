@@ -12,6 +12,7 @@ from ardrec import clock_archive, frozen_reconciliation as frozen
 from ardrec.live_peer import canonical as wire, digest as byte_digest
 from ardrec.analytics.exact_preview import digest
 from ardrec.coordination import al07_assessment_contract as engine
+from ardrec.coordination import frozen_case_material as typed_material
 from ardrec.coordination import native_admission as admission, native_risk_integration as risk
 from ardrec.coordination import r189_single_operator_profile as f1, r189_single_operator_authority as keys
 from ardrec.evidence import native_evidence_lifecycle as lifecycle, native_evidence_provenance as provenance
@@ -21,6 +22,33 @@ from test_al07_supervised_reconciliation import probe, WORKER
 
 
 class BoundAssessmentTests(unittest.TestCase):
+    def typed_parameters(self,f,request,fid):
+        # Declared synthetic fixture bytes only, never a physical client receipt.
+        pid=fid+'-BASE'; slots,contracts=typed_material.catalogue()
+        slot,contract=slots[pid],contracts[pid]
+        ctx={k:request[k] for k in ('record_id','execution_id','service_scenario_id','derived_case_id','attempt_id')}
+        ctx.update(configuration_sha256=f.bundle['catalog']['configuration_sha256'],condition_id='COND-S01')
+        self.typed_blobs={}
+        def put(raw):
+            pin=byte_digest(raw);self.typed_blobs[pin]=raw
+            return {'sha256':pin,'byte_count':len(raw)}
+        refs={name:put(('explicit benign fixture '+name).encode('ascii'))
+              for name in slot['required_material_parameter_slots']}
+        declared=wire({'schema':typed_material.PARAMETERS,'scope':typed_material.SCOPE,
+                       'identity':ctx,'profile_id':pid,'material_references':refs})
+        exe=put(b'DEV FIXTURE CLIENT BYTES ONLY')
+        version=put(wire({'schema':typed_material.VERSION,'scope':typed_material.SCOPE,
+                         'absolute_path':contract['candidate_binary'],'executable_sha256':exe['sha256'],
+                         'version_text':'DECLARED FIXTURE NOT A LIVE VERSION'}))
+        self.typed_profile=wire({'schema':typed_material.PROFILE,'scope':typed_material.SCOPE,
+            'identity':ctx,'profile_id':pid,'source_profile_sha256':typed_material.PROFILE_SHA256,
+            'source_contract_sha256':typed_material.CONTRACT_SHA256,
+            'semantic_operation_id':contract['semantic_operation_id'],
+            'required_control_atoms':contract['argument_contract']['required_control_atoms'],
+            'declared_parameters_sha256':byte_digest(declared),
+            'executable':{**exe,'absolute_path':contract['candidate_binary'],'version_record':version}})
+        return declared,declared
+
     def local_reply(self,s,q,request,result,declared):
         tmp=TemporaryDirectory(prefix='ardrec-cii-bound-assessment-');self.addCleanup(tmp.cleanup)
         root=Path(tmp.name).resolve();rust=root/'rust';material=root/'material';material.mkdir(mode=0o700)
@@ -30,7 +58,11 @@ class BoundAssessmentTests(unittest.TestCase):
         ctx=frozen.context(s,q); ident=frozen.local_identity(); now=time.monotonic_ns()
         op=f1.canonical(f1.build_profile(head='a'*40,tree='b'*40,operator_uid=ident['uid'],operator_id='local-test'))
         rows={}
-        for role,ref,raw in [('profile',ctx['profile_reference'],b'fixture profile only'),
+        profile=self.typed_profile if self.typed else b'fixture profile only'
+        if self.typed:
+            for pin,raw in self.typed_blobs.items():
+                p=material/(pin+'.bin');p.write_bytes(raw);p.chmod(0o600)
+        for role,ref,raw in [('profile',ctx['profile_reference'],profile),
                              ('parameters',ctx['parameters_reference'],declared)]:
             pin=byte_digest(raw);p=material/(pin+'.bin');p.write_bytes(raw);p.chmod(0o600)
             rows[role]={'reference':ref,'sha256':pin,'byte_count':len(raw)}
@@ -54,9 +86,11 @@ class BoundAssessmentTests(unittest.TestCase):
         self.clock,self.material=clock,material
         self.entry={'attempt_id':request['attempt_id'],'receipt_sha256':answer.timing_archive_reference,'policy_sha256':pin}
 
-    def prepare(self):
+    def prepare(self, *, typed=False):
+        self.typed=typed
         fixture=read_fixture.ReadLifecycleTests();self.addCleanup(fixture.doCleanups)
-        f,n,kw=fixture.prepare('SSH-T06',reconciled=True,reconcile_fixture=self.local_reply)
+        f,n,kw=fixture.prepare('SSH-T06',reconciled=True,reconcile_fixture=self.local_reply,
+                               parameter_factory=self.typed_parameters if typed else None)
         life=lifecycle.build(f.path,**kw);args=dict(lifecycle_kwargs=kw,expected_lifecycle_sha256=life['sha256'])
         review=risk.build(f.path,**args); source=provenance.build(f.path,**n)
         b=next(b for b in n['catalog']['bindings'] if b['service_scenario_id']=='S01')
@@ -68,10 +102,11 @@ class BoundAssessmentTests(unittest.TestCase):
                 'derived_case_id':b['derived_case_id'],'family_id':'SSH-T06',
                 'reference_sha256':sha256(raw).hexdigest(),'reference_byte_count':len(raw),
                 'profile_reference':b['profile_reference'],'declared_parameters_reference':b['parameters_reference'],
-                'effective_parameters_reference':'sha256:'+sha256(b'effective fixture').hexdigest(),
+                'effective_parameters_reference':next(r['effective_parameters_reference'] for r in source['attempts']
+                                                        if r['documentary_link_verified']),
                 'positive_dimensions':[3,3,4,4]}]}
         pp=digest(policy)
-        receipt_set={'schema':engine.RECEIPT_SET,'scope':engine.RECEIPT_SCOPE,
+        receipt_set={'schema':engine.TYPED_RECEIPT_SET if typed else engine.RECEIPT_SET,'scope':engine.RECEIPT_SCOPE,
             'review_sha256':review['sha256'],'provenance_sha256':source['sha256'],'calibration_sha256':pp,
             'entries':[deepcopy(self.entry)]}
         args.update(expected_review_sha256=review['sha256'],calibration=policy,expected_calibration_sha256=pp,

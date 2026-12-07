@@ -25,9 +25,24 @@ import test_cii_bound_assessment as fixtures
 
 class BoundCycleTests(unittest.TestCase):
     def test_signed_cycle_actual_local_replay(self):
+        self._cycle(typed=False)
+
+    def test_typed_signed_cycle_actual_local_replay(self):
+        self._cycle(typed=True)
+
+    def _cycle(self, *, typed):
         f=fixtures.BoundAssessmentTests(); self.addCleanup(f.doCleanups)
-        fixture,args,before=f.prepare()
+        fixture,args,before=f.prepare(typed=typed)
         produced=engine.produce(fixture.path,**args)
+        if typed:
+            self.assertEqual(produced['schema'],engine.TYPED_BOUND_REPORT)
+            self.assertEqual(produced['decisions'][0]['decision'],'CALIBRATED_TYPED_DOCUMENTARY_MATCH')
+            material=produced['bound_reconciliation_reviews'][0]['typed_profile_material']
+            self.assertTrue(material['profile_semantics_verified'])
+            self.assertFalse(material['runtime_binary_identity_verified'])
+            self.assertFalse(material['authorization_verified'])
+        else:
+            self.assertEqual(produced['schema'],engine.BOUND_REPORT)
         signed_args=f.sign_args(args,produced)
         signed=engine.evaluate_signed(fixture.path,**signed_args)
         native=args['lifecycle_kwargs']['chain_kwargs']['family_kwargs']['support_kwargs']['provenance_kwargs']
