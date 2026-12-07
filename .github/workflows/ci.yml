@@ -2436,6 +2436,34 @@ jobs:
           print("CII_AL07_MATERIAL=11/11")
           PYCIIAL07
 
+      - name: CII AL07 native reconciliation receipt / Recibo nativo de conciliacion
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIAL07RECEIPT'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_cii_bound_native_receipt.py")
+          if loader.errors or suite.countTestCases() != 5:
+              raise SystemExit("CII_BOUND_RECEIPT_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("CII_BOUND_RECEIPT_FAIL")
+          print("CII_BOUND_RECEIPT=5/5")
+          PYCIIAL07RECEIPT
+
+      - name: CII bound documentary assessment / Evaluacion documental vinculada
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIA6BOUND'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_cii_bound_assessment.py")
+          if loader.errors or suite.countTestCases() != 6:
+              raise SystemExit("CII_BOUND_ASSESSMENT_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("CII_BOUND_ASSESSMENT_FAIL")
+          print("CII_BOUND_ASSESSMENT=6/6")
+          PYCIIA6BOUND
+
       - name: Comparar Python-Rust P8 R7 / Compare P8 R7 deny-only diagnostics
         run: |
           set -eu

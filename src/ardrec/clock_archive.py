@@ -74,11 +74,55 @@ def classify(raw, context, capture):
             'review':json.loads(canonical(asdict(r)))}
 
 
-def document(raw, context, capture):
-    return {'schema':SCHEMA, 'scope':clock_review.SCOPE, 'context':context,
+def validate_material_binding(binding, context):
+    from ardrec import frozen_reconciliation as frozen, live_peer
+    need(type(binding) is dict and set(binding) == {'policy','policy_sha256','checked_ns',
+         'peer_policy','peer_policy_sha256','response_sha256','result_sha256'}, 'binding_fields')
+    policy, peer = binding['policy'], binding['peer_policy']
+    for doc, key, fields, schema in ((policy,'policy_sha256',frozen.FIELDS|{'materials'},frozen.MATERIAL_SCHEMA),
+            (peer,'peer_policy_sha256',live_peer.FIELDS,live_peer.SCHEMA)):
+        pin(binding[key])
+        need(type(doc) is dict and set(doc)==fields and doc['schema']==schema
+             and digest(canonical(doc))==binding[key], 'binding_policy_pin')
+    need(policy['scope']=='RECONCILIATION_ONLY', 'binding_scope')
+    for key in ('record_id','execution_id','configuration_sha256','request_sha256','query_sha256'):
+        need(type(policy[key]) is type(peer[key]) is type(context[key]) and
+             policy[key]==peer[key]==context[key], 'binding_context')
+    need(policy['analytical_head']==peer['head_sha256']==context['analytical_head_before'] and
+         policy['technical_head']==context['technical_head_before'] and
+         policy['worker_sha256']==peer['executable_sha256']==context['worker_sha256'] and
+         policy['boot_id']==context['boot_id'] and type(peer['pid']) is int and peer['pid']==context['pid'] and
+         type(policy['uid']) is int and policy['uid']>0 and policy['uid']==peer['uid'] and
+         type(policy['gid']) is int and policy['gid']==peer['gid'], 'binding_identity')
+    checked=binding['checked_ns']
+    need(type(checked) is int and context['earliest_ns']<=checked<=context['latest_ns'], 'binding_clock')
+    for doc in (policy,peer):
+        need(type(doc['issued_ns']) is int and type(doc['expires_ns']) is int and
+             0<=doc['issued_ns']<=checked<doc['expires_ns']<2**63 and
+             doc['expires_ns']-doc['issued_ns']<=frozen.MAX_NS, 'binding_window')
+    materials=policy['materials']
+    need(type(materials) is dict and set(materials)==frozen.MATERIAL_FIELDS, 'binding_materials')
+    for role, key in (('profile','profile_reference'),('parameters','parameters_reference')):
+        row=materials[role]
+        need(type(row) is dict and set(row)=={'reference','sha256','byte_count'} and
+             type(row['reference']) is str and bool(row['reference']) and row['reference']==policy[key] and
+             type(row['byte_count']) is int and 0<row['byte_count']<=1024*1024, 'binding_material')
+        pin(row['sha256'])
+        need(not row['reference'].startswith('sha256:') or row['reference']=='sha256:'+row['sha256'],
+             'binding_material_reference')
+    pin(binding['response_sha256'])
+    if binding['result_sha256'] is not None: pin(binding['result_sha256'])
+
+
+def document(raw, context, capture, material_binding=None):
+    body = {'schema':SCHEMA, 'scope':clock_review.SCOPE, 'context':context,
             'capture':capture, 'raw_hex':raw.hex(), 'raw_sha256':digest(raw),
             'classification':classify(raw, context, capture),
             'tool_duration_accredited':False, 'operational_dispatch':False}
+    if material_binding is not None:
+        validate_material_binding(material_binding, context)
+        body.update(schema='ardrec-al04-clock-archive-2', material_binding=material_binding)
+    return body
 
 
 class ClockArchive:
@@ -192,13 +236,16 @@ class ClockArchive:
         raw = self._read(reference)
         doc = json.loads(raw)
         need(type(doc) is dict and canonical(doc) == raw, 'canonical')
-        need(set(doc) == {'schema','scope','context','capture','raw_hex','raw_sha256','classification',
-                          'tool_duration_accredited','operational_dispatch'}, 'schema')
+        fields = {'schema','scope','context','capture','raw_hex','raw_sha256','classification',
+                  'tool_duration_accredited','operational_dispatch'}
+        if doc.get('schema')=='ardrec-al04-clock-archive-2': fields.add('material_binding')
+        need(set(doc)==fields, 'schema')
         need(type(doc['raw_hex']) is str and len(doc['raw_hex']) <= 2*CAPTURE_LIMIT, 'raw_hex')
         original = bytes.fromhex(doc['raw_hex'])
-        need(canonical(document(original,doc['context'],doc['capture'])) == raw, 'reconstruction')
+        need(canonical(document(original,doc['context'],doc['capture'],doc.get('material_binding'))) == raw,
+             'reconstruction')
         return doc
 
-    def record(self, raw, *, context, capture):
+    def record(self, raw, *, context, capture, material_binding=None):
         need(self._fd is not None, 'closed')
-        return self._record_bytes(canonical(document(raw, context, capture)), MAX_OBJECT)
+        return self._record_bytes(canonical(document(raw, context, capture, material_binding)), MAX_OBJECT)

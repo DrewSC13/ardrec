@@ -88,6 +88,7 @@ class FrozenReconciliation:
         self._raw=raw;self._pin=expected_sha256;self._revoked=Event();self._used=False
         self._material_root = None if material_root is None else Path(material_root)
         self._material_identity = None
+        self._last_material_checkpoint = None
         self._live()
 
     def _verify_material(self, d):
@@ -164,12 +165,26 @@ class FrozenReconciliation:
         self._revoked.set()
 
     def check(self,store,query,*,worker_sha256=None,technical_head=None):
+        self._last_material_checkpoint = None
         need(self._used,'not_started')
         d=self._live()
         need(all(d[k]==v for k,v in context(store,query).items()),'context')
         if worker_sha256 is not None:need(d['worker_sha256']==worker_sha256,'worker')
         if technical_head is not None:need(d['technical_head']==technical_head,'technical_head')
         self._live()
+        if d['schema'] == MATERIAL_SCHEMA:
+            checked = time.monotonic_ns()
+            need(not self._revoked.is_set() and d['issued_ns'] <= checked < d['expires_ns'],
+                 'expired_or_revoked')
+            self._last_material_checkpoint = canonical({'policy':d, 'policy_sha256':self._pin,
+                                                        'checked_ns':checked})
+
+    def retained_material_checkpoint(self):
+        """Historical checkpoint only; it does not attest a committed reply."""
+        if self._material_root is None:
+            return None
+        need(self._last_material_checkpoint is not None, 'material_checkpoint_missing')
+        return json.loads(self._last_material_checkpoint)
 
     def begin(self,store,query,*,worker_sha256,technical_head):
         need(not self._used,'reused')
