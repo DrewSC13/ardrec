@@ -2505,6 +2505,25 @@ jobs:
           print('CII_TYPED_PROFILE=6/6')
           PYCII_TYPED_PROFILE
 
+      - name: CII local client identity / Identidad local de cliente
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_LIVE_CLIENT'
+          import os
+          from pathlib import Path
+          caps = ('CapInh', 'CapPrm', 'CapEff', 'CapAmb')
+          status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+          print('TEST_CONTEXT=' + repr({k: status[k].strip() for k in (*caps, 'NoNewPrivs')}), flush=True)
+          if os.geteuid() == 0 or any(int(status[k].strip(), 16) != 0 for k in caps) or status['NoNewPrivs'].strip() != '1': raise SystemExit('CII_TEST_CONTEXT_NOT_UNPRIVILEGED')
+          print('TEST_CONTEXT=PASS_NONROOT_ZERO_CAPABILITIES_NNP', flush=True)
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_live_client_identity.LiveClientIdentityTests','test_cii_live_client_material.LiveClientMaterialTests'])
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_LIVE_CLIENT_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_LIVE_CLIENT_TESTS')
+          print('CII_LIVE_CLIENT=7/7')
+          PYCII_LIVE_CLIENT
+
       - name: CII integrated signed DEV cycle / Ciclo DEV vinculado
         run: |
           ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_BOUND_CYCLE'

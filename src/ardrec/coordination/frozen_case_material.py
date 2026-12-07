@@ -218,3 +218,47 @@ def review(material_root, *, policy, native_row, native_context):
               'authorization_verified': False, 'technical_truth_accredited': False,
               'confirmed_rf': None, 'operational_dispatch': False, 'p8': 'NO-GO'}
     return {**result, 'sha256': digest(result)}
+
+
+def review_live_client(material_root, *, policy, native_row, native_context,
+                       expected_review_sha256, binding):
+    """Compare a live local child to an independently pinned material review.
+
+    The caller retains the original supervisor-owned pidfd. This is a sampled
+    local image binding, not an A6 technical receipt or permission to dispatch.
+    A mismatch revokes this binding, including a failure during material replay.
+    """
+    from ardrec.coordination.live_client_identity import LocalClientBinding
+    need(type(binding) is LocalClientBinding, 'LIVE_BINDING_REQUIRED')
+    try:
+        pin(expected_review_sha256)
+        before = binding.observe()
+        material = review(material_root, policy=policy, native_row=native_row,
+                          native_context=native_context)
+        need(material['sha256'] == expected_review_sha256, 'LIVE_REVIEW_PIN')
+        _, contracts = catalogue()
+        exe = before['identity']['executable']
+        need(exe['absolute_path'] == contracts[material['profile_id']]['candidate_binary']
+             and exe['sha256'] == material['executable_sha256'], 'LIVE_IMAGE_MISMATCH')
+        after = binding.observe()
+        need(before['identity'] == after['identity'] and
+             before['observation_bounds_ns'][1] <= after['observation_bounds_ns'][0], 'LIVE_IMAGE_DRIFT')
+        body = {'schema': 'ardrec-al07-typed-local-client-binding-1',
+                'scope': 'LOCAL_IMAGE_MATCH_NOT_TECHNICAL_ADMISSION',
+                'material_review_sha256': expected_review_sha256,
+                'identity': deepcopy(material['identity']),
+                'request_sha256': material['request_sha256'],
+                'report_sha256': material['report_sha256'],
+                'profile_material_sha256': material['profile_material_sha256'],
+                'parameters_sha256': material['parameters_sha256'],
+                'before': before, 'after': after,
+                'local_executable_identity_observed': True,
+                'continuous_identity_accredited': False,
+                'actual_case_execution_accredited': False,
+                'physical_origin_accredited': False, 'technical_truth_accredited': False,
+                'authorization_verified': False, 'confirmed_rf': None,
+                'operational_dispatch': False, 'p8': 'NO-GO'}
+        return {**body, 'sha256': digest(body)}
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        binding.revoke()
+        raise
