@@ -465,13 +465,13 @@ jobs:
           import unittest
           loader = unittest.TestLoader()
           suite = loader.discover("lab/tests", pattern="test_al06_dev_binding.py")
-          if loader.errors or suite.countTestCases() != 14:
+          if loader.errors or suite.countTestCases() != 16:
               raise SystemExit("AL06_BIND_DISCOVERY_FAIL")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           if (not result.wasSuccessful() or result.skipped or result.expectedFailures
-                  or result.unexpectedSuccesses or result.testsRun != 14):
+                  or result.unexpectedSuccesses or result.testsRun != 16):
               raise SystemExit("AL06_BIND_FAIL")
-          print("AL06_DEV_BINDING=14/14")
+          print("AL06_DEV_BINDING=16/16")
           PYAL06BIND
 
       - name: AL-06 retained native A10 / Consulta nativa retenida

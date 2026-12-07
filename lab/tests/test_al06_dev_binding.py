@@ -56,7 +56,7 @@ class DevBindingTests(unittest.TestCase):
         self.assertEqual(b.match_material(res,row,review,objects,mat),sorted(refs))
         mat['parameter_manifest']['entries']=[]
         with self.assertRaisesRegex(ValueError,'PARAMETER_PAIR'):b.match_material(res,row,review,objects,mat)
-    def test_native_store_direct_model(self):
+    def _native_store_direct_model(self, protocol):
         """Actual durable reservation, structural publication and original model bytes.
         The only physical-looking data is the explicitly synthetic R389 test fixture.
         """
@@ -79,13 +79,13 @@ class DevBindingTests(unittest.TestCase):
         from test_e3_characterization_contract import initialization_sources
         import test_r389_session_binding as source_fixture
         object_digest = semantic.digest
-        req=self.request(); sid=req['service_scenario_id']; cid=req['derived_case_id']; pin=s.sha(encode_message(req))
+        req=self.request(protocol); sid=req['service_scenario_id']; cid=req['derived_case_id']; pin=s.sha(encode_message(req))
         def rename(v):
             if isinstance(v,str): return sid if v=='S01' else v
             if isinstance(v,list): return [rename(x) for x in v]
             if isinstance(v,dict): return {k:rename(x) for k,x in v.items()}
             return v
-        raw=[rename(parse(x.source)) for x in initialization_sources(cid)]
+        raw=[rename(parse(x.source)) for x in initialization_sources(cid,protocol=protocol.upper())]
         rules=preflight_rule_configuration(raw[0]);raw[1]['rule_source_sha256']=rules.sha256
         initial=prepare_initial_preview(rules,raw[1]);raw[2].update(rule_source_sha256=rules.sha256,initial_snapshot_sha256=initial.sha256)
         deps=prepare_dependency_preview(rules,initial,raw[2]);raw[3].update(rule_source_sha256=rules.sha256,initial_snapshot_sha256=initial.sha256,dependency_snapshot_sha256=deps.sha256)
@@ -97,14 +97,14 @@ class DevBindingTests(unittest.TestCase):
         bundle['binding']['integrated_sha256']=assemble_integrated_preview(rules,initial,deps,controls).sha256;repin(bundle)
         services=tuple(replace(x,service_scenario_id=sid) if x.service_scenario_id=='S01' else x for x in INITIAL.services)
         state=replace(INITIAL,confirmed=replace(INITIAL.confirmed,services=services),services=services)
-        cap=source_fixture.SessionTests();cap.setUp();self.assertEqual(cap.plan,self.plan)
+        cap=source_fixture.SessionTests();cap.prepare_protocol(protocol);self.assertEqual(cap.plan,self.plan)
         objects=cap.objects;receipt=cap.signed()
         with TemporaryDirectory(prefix='ardrec-dev-binding-model-') as tmp:
             root=Path(tmp).resolve(); path=root/'store';archive_path=root/'archive'; support=root/'supports';param=root/'parameters'
             for d in (support,param): d.mkdir(mode=0o700)
             for raw_bytes in objects.values():
                 p=support/(s.sha(raw_bytes)+'.bin');p.write_bytes(raw_bytes);p.chmod(0o600)
-            _,declared=b.declarations(self.plan['sessions'][0],self.plan)
+            _,declared=b.declarations(next(row for row in self.plan['sessions'] if row['protocol']==protocol),self.plan)
             for raw_bytes in (declared,objects['parameters.json']):
                 p=param/(s.sha(raw_bytes)+'.bin');p.write_bytes(raw_bytes);p.chmod(0o600)
             candidate=semantic.build_candidate(replace(state,authority=Truth.VERDADERO),**bundle)
@@ -119,7 +119,7 @@ class DevBindingTests(unittest.TestCase):
                     store.transition(sid,Transition.PREPARAR,context(store,Transition.PREPARAR));publish(0)
                     # Native model only: review the same request before and after a model reservation.
                     preargs=dict(request=req,request_pin=pin,binding=self.binding,binding_pin=self.bp,
-                        plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,protocol='ssh',
+                        plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,protocol=protocol,
                         catalog=bundle['catalog'],catalog_pin=bundle['expected_catalog_sha256'],
                         expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,
                         expected_source=source_pin)
@@ -137,7 +137,7 @@ class DevBindingTests(unittest.TestCase):
                     # A different complete catalog cannot inherit the native source pin.
                     # Its requested row is unchanged, so row-level comparison alone is insufficient.
                     detached=deepcopy(bundle['catalog'])
-                    extra_row=deepcopy(detached['bindings'][0]);extra_row['derived_case_id']='SSH-T06-FOREIGN'
+                    extra_row=deepcopy(detached['bindings'][0]);extra_row['derived_case_id']=b.FAMILIES[protocol]+'-FOREIGN'
                     detached['bindings'].append(extra_row)
                     with self.assertRaisesRegex(ValueError,'PRE_RESERVATION_CATALOG_SOURCE_PIN'):
                         b.review_before_reservation(store,**(preargs|{'catalog':detached,'catalog_pin':digest(detached)}))
@@ -149,7 +149,7 @@ class DevBindingTests(unittest.TestCase):
                     self.assertFalse(duplicate['dispatch_allowed']);self.assertEqual(store.state,after_state)
                     # The same exact catalog boundary must hold after a MODEL reservation.
                     postargs=dict(binding=self.binding,binding_pin=self.bp,plan=self.plan,plan_pin=self.pp,
-                        stored=self.stored,stored_pin=self.sp,protocol='ssh',request_pin=pin,
+                        stored=self.stored,stored_pin=self.sp,protocol=protocol,request_pin=pin,
                         catalog=bundle['catalog'],catalog_pin=bundle['expected_catalog_sha256'],
                         expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,
                         expected_source=source_pin)
@@ -159,7 +159,7 @@ class DevBindingTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'RESERVATION_CATALOG_SOURCE_PIN'):
                         b.bind_reserved(store,**(postargs|{'catalog':detached,'catalog_pin':digest(detached)}))
                     self.assertEqual(store.head_sha256,sealed_head);self.assertEqual(store.state,sealed_state)
-                    reserve=b.bind_reserved(store,binding=self.binding,binding_pin=self.bp,plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,protocol='ssh',request_pin=pin,catalog=bundle['catalog'],catalog_pin=bundle['expected_catalog_sha256'],expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,expected_source=source_pin)
+                    reserve=b.bind_reserved(store,binding=self.binding,binding_pin=self.bp,plan=self.plan,plan_pin=self.pp,stored=self.stored,stored_pin=self.sp,protocol=protocol,request_pin=pin,catalog=bundle['catalog'],catalog_pin=bundle['expected_catalog_sha256'],expected_head=store.head_sha256,expected_snapshot=store.analytical_snapshot_sha256,expected_source=source_pin)
                     self.assertFalse(reserve['dispatch_allowed']);self.assertTrue(reserve['native_reservation_observed'])
                     result=deepcopy(FIXTURES['result_completed']);result.update(service_scenario_id=sid,derived_case_id=cid,attempt_id=req['attempt_id'])
                     result['payload']['outcome'].update(supports=[m.reference(x) for x in objects.values()],effective_parameters_reference=m.reference(objects['parameters.json']))
@@ -198,9 +198,20 @@ class DevBindingTests(unittest.TestCase):
             self.assertEqual(view['generation'],2);self.assertEqual(view['head_sha256'],head)
             linked=[x for x in view['preparation']['rows'] if x['retained_attempt_id_match']]
             self.assertEqual(len(linked),1);self.assertEqual(linked[0]['request_sha256'],pin)
+            self.assertEqual(linked[0]['protocol'],protocol)
+            self.assertFalse(linked[0]['physical_authority'])
             self.assertTrue(linked[0]['documentary_link_reported']);self.assertFalse(linked[0]['technical_truth_accredited'])
             self.assertFalse(view['operational_dispatch']);self.assertEqual(view['a6'],'ND')
             self.assertIsNone(view['confirmed_rf']);self.assertEqual(before,query.scan(qr))
+
+    def test_native_store_direct_model(self):
+        self._native_store_direct_model('ssh')
+
+    def test_native_store_direct_model_ftp(self):
+        self._native_store_direct_model('ftp')
+
+    def test_native_store_direct_model_smb(self):
+        self._native_store_direct_model('smb')
 
     def preflight_args(self, f, store, request=None):
         req=self.request() if request is None else request
