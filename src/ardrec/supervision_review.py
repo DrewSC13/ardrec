@@ -141,3 +141,45 @@ def document(raw, context):
             'context': context, 'review': verified,
             'technical_truth_accredited': False, 'confirmed_rf': None,
             'operational_dispatch': False, 'p8': 'NO-GO'}
+
+
+CAPTURE_SCHEMA = 'ardrec-al04-supervision-capture-1'
+CAPTURE_LIMIT = MAX_RAW + 1
+CAPTURE_STATES = {'COMPLETE', 'PREFIX_LIMIT', 'WORKER_UNCONFIRMED', 'READ_FAILED'}
+
+
+def capture_document(raw, context, capture):
+    """Retain bounded observations, including rejected ones; not a case receipt.
+
+    The capture envelope is strict even if the observation is malformed. A
+    missing worker/read is not interchangeable with an empty complete response.
+    The raw digest pins the retained bytes, not a claimed unobserved suffix.
+    """
+    validate_context(context)
+    context = dict(context)
+    need(type(raw) is bytes and len(raw) <= CAPTURE_LIMIT, 'capture_size')
+    need(sha(raw) == context['raw_sha256'], 'raw_pin')
+    need(type(capture) is str and capture in CAPTURE_STATES, 'capture_status')
+    need((capture == 'PREFIX_LIMIT') == (len(raw) == CAPTURE_LIMIT), 'capture_length')
+    need(capture not in {'WORKER_UNCONFIRMED', 'READ_FAILED'} or not raw,
+         'capture_unavailable')
+    result = None
+    if capture == 'COMPLETE':
+        try:
+            result = review(raw, context)
+        except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
+            reason = str(exc)
+            if not re.fullmatch(r'al04_supervision_[a-z_]+', reason):
+                reason = 'MALFORMED_RECEIPT'
+            classification = {'status': 'REJECTED', 'reason': reason, 'review': None}
+        else:
+            classification = {'status': result['status'], 'reason': ('CLOCK_OR_TERMINAL_REVIEW_REQUIRED'
+                           if result['status'] == 'REVIEW_REQUIRED' else 'NONE'),
+                              'review': result}
+    else:
+        classification = {'status': 'REJECTED', 'reason': capture, 'review': None}
+    return {'schema': CAPTURE_SCHEMA, 'scope': SCOPE, 'context': context,
+            'capture': capture, 'raw_hex': raw.hex(), 'raw_sha256': sha(raw),
+            'classification': classification, 'case_receipt_accredited': False,
+            'technical_truth_accredited': False, 'confirmed_rf': None,
+            'operational_dispatch': False, 'p8': 'NO-GO'}

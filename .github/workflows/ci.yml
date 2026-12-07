@@ -2407,6 +2407,20 @@ jobs:
               raise SystemExit('CII_AL04_SUPERVISION_FAIL')
           print('CII_AL04_SUPERVISION_RECEIPT=8/8')
           PYCIIAL04SUP
+      - name: CII AL-04 rejected supervisor capture / Custodia de capturas rechazadas
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIAL04CAPTURE'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_supervision_capture.py')
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit('CII_AL04_CAPTURE_DISCOVERY')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 8 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_AL04_CAPTURE_FAIL')
+          print('CII_AL04_SUPERVISION_CAPTURE=8/8')
+          PYCIIAL04CAPTURE
       - name: AL-07 supervised Rust child reconciliation / Conciliacion supervisada Rust
         run: |
           cargo build --locked --offline --package ardrec-executor --example journal_probe --example al07_reconciliation_worker

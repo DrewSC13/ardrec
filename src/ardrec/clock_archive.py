@@ -274,3 +274,30 @@ class ClockArchive:
         need(canonical(supervision_review.document(original, doc['context'])) == raw,
              'supervision_reconstruction')
         return doc
+
+    def record_supervision_capture(self, raw, *, context, capture):
+        """Retain accepted and rejected bounded supervisor captures atomically."""
+        from ardrec import supervision_review
+        self._check_directory()
+        return self._record_bytes(canonical(supervision_review.capture_document(
+            raw, context, capture)), MAX_OBJECT)
+
+    def recover_supervision_capture(self, reference):
+        """Replay the raw capture, including its rejection, rather than trusting labels."""
+        from ardrec import supervision_review
+        raw = self._read(reference)
+        doc = json.loads(raw)
+        need(type(doc) is dict and canonical(doc) == raw and
+             doc.get('schema') == supervision_review.CAPTURE_SCHEMA and
+             set(doc) == {'schema','scope','context','capture','raw_hex','raw_sha256',
+                          'classification','case_receipt_accredited',
+                          'technical_truth_accredited','confirmed_rf',
+                          'operational_dispatch','p8'}, 'supervision_capture_schema')
+        encoded = doc['raw_hex']
+        need(type(encoded) is str and len(encoded) <= 2*supervision_review.CAPTURE_LIMIT,
+             'supervision_capture_hex')
+        original = bytes.fromhex(encoded)
+        need(canonical(supervision_review.capture_document(
+            original, doc['context'], doc['capture'])) == raw,
+            'supervision_capture_reconstruction')
+        return doc

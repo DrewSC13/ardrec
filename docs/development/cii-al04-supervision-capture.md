@@ -1,0 +1,5 @@
+# CII-AL04-0018 — Custodia de capturas rechazadas / Rejected capture custody
+
+ES: El mismo ClockArchive conserva el sobre fijado, los bytes originales acotados (o un prefijo explícito), el estado de captura y la decisión derivada. Un fallo de lectura o un trabajador no confirmado no equivale a una respuesta completa vacía. Una captura completa incoherente no pierde sus bytes; su rechazo se reconstruye al recuperar por SHA-256. Los recibos anteriores conservan su esquema y sus lectores no admiten la nueva clase. El fixture Rust benigno verifica también el nuevo camino de custodia. La API no autentica la procedencia del contexto suministrado, no acredita el inicio de una herramienta y no admite A6, Rf, despacho ni P8.
+
+EN: The same ClockArchive durably retains bounded raw bytes, explicit truncation or unavailability, pinned observation context and independently replayed rejection. Historical receipt schemas remain unchanged. A benign live Rust fixture tests the successful path of the new API. Neither origin authentication, technical tool execution, admission, nor experimental validation is inferred.

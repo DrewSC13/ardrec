@@ -144,3 +144,8 @@ class SupervisionReceiptTests(unittest.TestCase):
                 self.assertEqual(result['review']['observation']['terminal_observation'],'LEADER_EXITED')
                 self.assertFalse(result['review']['case_receipt_accredited'])
                 self.assertIsNone(result['confirmed_rf'])
+                captured=archive.record_supervision_capture(raw,context=ctx,capture='COMPLETE')
+                capture=archive.recover_supervision_capture(captured)
+                self.assertIn(capture['classification']['status'],('REVIEWED_INTERVAL_ONLY','REVIEW_REQUIRED'))
+                self.assertEqual(capture['classification']['review'],result['review'])
+                self.assertFalse(capture['case_receipt_accredited'])
