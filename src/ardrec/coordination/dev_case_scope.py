@@ -154,3 +154,100 @@ def review(*, trust_raw, authorization_raw, revocation_raws, expected_trust_sha2
             'technical_truth_accredited':False,'physical_origin_accredited':False,
             'confirmed_rf':None,'operational_dispatch':False,'p8':'NO-GO'}
     return {**body,'sha256':sha(canonical(body))}
+
+
+def _custody_identity(st):
+    return (st.st_dev, st.st_ino, st.st_uid, st.st_gid, st.st_mode,
+            st.st_nlink, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _open_custody(root):
+    """Walk an absolute path without following symbolic links."""
+    import os
+    import stat
+    from pathlib import Path
+    path = Path(root)
+    need(path.is_absolute() and path != Path('/') and '..' not in path.parts,
+         'CUSTODY_PATH')
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    fd = os.open('/', flags)
+    try:
+        for component in path.parts[1:]:
+            child = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        st = os.fstat(fd)
+        need(os.geteuid() != 0 and st.st_uid == os.geteuid() and
+             stat.S_ISDIR(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o700,
+             'CUSTODY_PRIVATE_ROOT')
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def custody_snapshot(root, *, expected_trust_sha256, expected_authorization_sha256,
+                     expected_revocation_sha256):
+    """Read one exact, bounded current directory snapshot, not a trust anchor.
+
+    The independent pins are required. A complete chain is enumerated, so an
+    appended revocation cannot be omitted by passing an older list. This does
+    not protect against rollback of the entire directory and external pins.
+    No writes, key access, authorization issuance or attempt reservation.
+    """
+    import os
+    import stat
+    from pathlib import Path
+    for value in (expected_trust_sha256, expected_authorization_sha256,
+                  expected_revocation_sha256):
+        pin(value)
+    fd = _open_custody(root)
+    try:
+        before = _custody_identity(os.fstat(fd))
+        names = set(os.listdir(fd))
+        fixed = {'trust.json', 'authorization.json'}
+        revs = sorted(names - fixed)
+        need(fixed <= names and 1 <= len(revs) <= MAX_CHAIN and
+             revs == [f'revocation-{i:06d}.json' for i in range(1, len(revs)+1)],
+             'CUSTODY_INVENTORY')
+        inputs, seen = {}, {}
+        for name in sorted(names):
+            child = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                            dir_fd=fd)
+            try:
+                st = os.fstat(child)
+                need(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and
+                     stat.S_IMODE(st.st_mode) == 0o600 and st.st_nlink == 1 and
+                     0 < st.st_size <= 32768, 'CUSTODY_FILE_METADATA')
+                with os.fdopen(child, 'rb', closefd=False) as stream:
+                    raw = stream.read(32769)
+                ident = _custody_identity(st)
+                need(len(raw) == st.st_size and ident == _custody_identity(os.fstat(child)) ==
+                     _custody_identity(os.stat(name, dir_fd=fd, follow_symlinks=False)),
+                     'CUSTODY_FILE_DRIFT')
+                inputs[name] = raw
+                seen[name] = ident
+            finally:
+                os.close(child)
+        need(set(os.listdir(fd)) == names and before == _custody_identity(os.fstat(fd)) and
+             all(seen[n] == _custody_identity(os.stat(n, dir_fd=fd, follow_symlinks=False))
+                 for n in names), 'CUSTODY_DIRECTORY_DRIFT')
+        reopened = _open_custody(root)
+        try:
+            need(before == _custody_identity(os.fstat(reopened)), 'CUSTODY_PATH_DRIFT')
+        finally:
+            os.close(reopened)
+        trust, authorization = inputs['trust.json'], inputs['authorization.json']
+        revocations = [inputs[n] for n in revs]
+        need(sha(trust) == expected_trust_sha256 and sha(authorization) == expected_authorization_sha256,
+             'CUSTODY_DOCUMENT_PIN')
+        need(sha(revocations[-1]) == expected_revocation_sha256, 'CUSTODY_REVOCATION_HEAD')
+        inventory = {n: sha(inputs[n]) for n in sorted(names)}
+        return {'signed_scope': {'trust_raw': trust, 'authorization_raw': authorization,
+                'revocation_raws': revocations, 'expected_trust_sha256': expected_trust_sha256,
+                'expected_authorization_sha256': expected_authorization_sha256,
+                'expected_revocation_sha256': expected_revocation_sha256},
+                'inventory': inventory, 'directory_identity': before,
+                'file_identities': seen}
+    finally:
+        os.close(fd)

@@ -344,3 +344,55 @@ def review_scoped_live_client(material_root, *, policy, native_row, native_conte
     except (OSError,ValueError,TypeError,KeyError,IndexError):
         binding.revoke()
         raise
+
+
+def review_scoped_live_client_from_custody(material_root, *, policy, native_row, native_context,
+                                           expected_review_sha256, binding, custody_root,
+                                           expected_trust_sha256, expected_authorization_sha256,
+                                           expected_revocation_sha256):
+    """Re-read the complete custody chain around the existing local scope review.
+
+    This is the same review path as 0026, with source readback. No file is
+    written and no permit is consumed. Whole-directory rollback, continuous
+    identity and actual case execution remain outside this contract.
+    """
+    from datetime import datetime, timezone
+    import time
+    from ardrec.coordination import dev_case_scope as scope
+    from ardrec.coordination.live_client_identity import LocalClientBinding
+    need(type(binding) is LocalClientBinding, 'LIVE_BINDING_REQUIRED')
+    args = dict(expected_trust_sha256=expected_trust_sha256,
+                expected_authorization_sha256=expected_authorization_sha256,
+                expected_revocation_sha256=expected_revocation_sha256)
+    try:
+        first = scope.custody_snapshot(custody_root, **args)
+        result = review_scoped_live_client(material_root, policy=policy, native_row=native_row,
+                    native_context=native_context, expected_review_sha256=expected_review_sha256,
+                    binding=binding, signed_scope=first['signed_scope'])
+        last = scope.custody_snapshot(custody_root, **args)
+        need(first == last, 'SCOPE_CUSTODY_DRIFT')
+        reviewed = scope.review(**last['signed_scope'], context=result['context'],
+                               now=datetime.now(timezone.utc), monotonic_ns=time.monotonic_ns())
+        need(reviewed == result['signed_scope_review'], 'SCOPE_CUSTODY_REPLAY')
+        observation = binding.observe()
+        need(observation['identity'] == result['final_observation']['identity'] and
+             result['final_observation']['observation_bounds_ns'][1] <= observation['observation_bounds_ns'][0],
+             'SCOPE_CUSTODY_OBSERVATION')
+        now = datetime.now(timezone.utc); monotonic = time.monotonic_ns()
+        need(scope._instant(reviewed['valid_from']) <= now < scope._instant(reviewed['valid_until']) and
+             scope._instant(reviewed['revocation_issued_at']) <= now < scope._instant(reviewed['revocation_valid_until']) and
+             reviewed['issued_ns'] <= monotonic < reviewed['expires_ns'], 'SCOPE_CUSTODY_WINDOW')
+        # Retain only hashes and review results, not key files or private paths.
+        body = {'schema':'ardrec-al07-scoped-client-custody-review-1',
+                'scope':scope.SCOPE,'review':result,'inventory':last['inventory'],
+                'inventory_sha256':digest(last['inventory']),'final_observation':observation,
+                'custody_readback_matches':True,'revocation_inventory_complete_at_read':True,
+                'trust_root_accredited':False,'current_revocation_source_accredited':False,
+                'rollback_excluded':False,'durable_authorization_consumed':False,
+                'authorization_verified':False,'actual_case_execution_accredited':False,
+                'technical_truth_accredited':False,'physical_origin_accredited':False,
+                'confirmed_rf':None,'operational_dispatch':False,'p8':'NO-GO'}
+        return {**body,'sha256':digest(body)}
+    except (OSError,ValueError,TypeError,KeyError,IndexError):
+        binding.revoke()
+        raise

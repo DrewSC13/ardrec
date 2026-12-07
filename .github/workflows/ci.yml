@@ -2539,6 +2539,21 @@ jobs:
           print('CII_CASE_SCOPE=9/9')
           PYCII_CASE_SCOPE
 
+      - name: CII DEV scope custody / Custodia de alcance DEV
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_SCOPE_CUSTODY'
+          import os, unittest
+          from pathlib import Path
+          status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+          if os.geteuid() == 0 or any(int(status[k].strip(), 16) != 0 for k in ('CapInh','CapPrm','CapEff','CapAmb')) or status['NoNewPrivs'].strip() != '1': raise SystemExit('CII_TEST_CONTEXT_NOT_UNPRIVILEGED')
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_scope_custody.ScopeCustodyTests','test_cii_live_scope_custody.LiveScopeCustodyTests'])
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_SCOPE_CUSTODY_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_SCOPE_CUSTODY_TESTS')
+          print('CII_SCOPE_CUSTODY=7/7')
+          PYCII_SCOPE_CUSTODY
+
       - name: CII integrated signed DEV cycle / Ciclo DEV vinculado
         run: |
           ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_BOUND_CYCLE'
