@@ -2602,6 +2602,18 @@ jobs:
           print('CII_CONFIGURATION=7/7')
           PYCII_CONFIGURATION
 
+      - name: CII retained DEV review / Revision DEV retenida
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_RETAINED_REVIEW'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_retained_dev_review.RetainedReviewTests'])
+          if loader.errors or suite.countTestCases()!=8: raise SystemExit('CII_RETAINED_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=8 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_RETAINED_TESTS')
+          print('CII_RETAINED_REVIEW=8/8')
+          PYCII_RETAINED_REVIEW
+
       - name: CII native result successor / Incorporacion nativa revisada
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_RESULT_SUCCESSOR'
