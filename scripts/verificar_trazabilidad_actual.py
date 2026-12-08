@@ -460,6 +460,24 @@ PHYSICAL_DEV_B04_SOURCE_SHA256 = {'src/ardrec/coordination/physical_dev_characte
 PHYSICAL_DEV_B04_METHODS = frozenset(('test_authority_promotion_rejected', 'test_bound_inputs_without_numeric_promotion', 'test_common_database_contradiction_rejected', 'test_disk_identity_reuse_rejected', 'test_missing_client_rejected', 'test_missing_server_rejected', 'test_runtime_promotion_rejected'))
 
 
+# D05-C1: native prepared product view; no operational acceptance.
+D05C_VIEW_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_prepared_view.py': '9c4fc025d19264794cace9c0ab746fdf95141e2b4d0efa280e618d10cdb0d2da', 'src/ardrec/coordination/r36_product_cli.py': '5293e11331a394e0edc6d074625581cce4a0d090aceaf8b2526b2d7176288473', 'src/ardrec/coordination/r36_readonly_dashboard.py': '7912ee7674e6152bd4eef94a21304e6610f20de961eea770b5690607b69ccd04', 'lab/tests/test_cii_d05c_prepared_view.py': '30a19b33e9284b8e8295ed1981fc38e7c13a91266132f94a0cc7605f333080ef'}
+D05C_VIEW_METHODS = frozenset(('test_authority_promotion_rejected', 'test_binding_drift_rejected', 'test_cli_routes_same_report', 'test_config_drift_rejected', 'test_cross_execution_rejected', 'test_exact_native_projection', 'test_integrated_drift_rejected', 'test_missing_document_rejected', 'test_native_ceiling_not_promoted_to_budget', 'test_no_promotion_in_outputs'))
+
+
+def verify_d05c_view(root):
+    import ast
+    for path, expected in D05C_VIEW_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente vista DEV D05-C alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_prepared_view.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CPreparedViewTests']
+    require(len(classes) == 1, 'Clase de pruebas vista D05-C alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == 10 and set(names) == D05C_VIEW_METHODS, 'Inventario vista D05-C alterado')
+    return len(names)
+
+
 def verify_physical_dev_b04(root):
     import ast
 
@@ -1151,6 +1169,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     physical_dev_b01_count = verify_physical_dev_b01(root)
     physical_dev_d02_count = verify_physical_dev_d02(root)
     physical_dev_b04_count = verify_physical_dev_b04(root)
+    d05c_view_count = verify_d05c_view(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1247,6 +1266,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'physical_dev_d02_methods':physical_dev_d02_count,
             'physical_dev_b01_methods':physical_dev_b01_count,
             'physical_dev_b04_methods':physical_dev_b04_count,
+            'd05c_prepared_view_methods':d05c_view_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',

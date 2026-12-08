@@ -148,6 +148,21 @@ jobs:
                   or result.testsRun != 8):
               raise SystemExit("CII_D02_TESTS_FAIL")
           PYCIID02
+      - name: CII D05-C1 vista nativa preparada / Prepared native product view
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05CVIEW'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_prepared_view.D05CPreparedViewTests')
+          expected = ('test_authority_promotion_rejected', 'test_binding_drift_rejected', 'test_cli_routes_same_report', 'test_config_drift_rejected', 'test_cross_execution_rejected', 'test_exact_native_projection', 'test_integrated_drift_rejected', 'test_missing_document_rejected', 'test_native_ceiling_not_promoted_to_budget', 'test_no_promotion_in_outputs')
+          actual = [case.id().rsplit('.', 1)[-1] for case in suite]
+          if loader.errors or len(actual) != 10 or set(actual) != set(expected):
+              raise SystemExit('CII_D05C_VIEW_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 10 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C_VIEW_TESTS_FAIL')
+          print('CII_D05C_VIEW_MODEL=10/10')
+          PYCIID05CVIEW
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
