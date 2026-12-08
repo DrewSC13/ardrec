@@ -478,6 +478,24 @@ def verify_d05c_view(root):
     return len(names)
 
 
+# D05-C2: native A1/A2 single-attempt candidate, not operational.
+D05C2_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_successor_preview.py': '3cdb05cfa094a7a8889e984bb52d3161a8f2bc44a46fc4a7af1916a745047d09', 'lab/tests/test_cii_d05c_successor_preview.py': 'bf292db7e28a4fe27780cbdaece246abdb8ed71634e3b638ba15cf25212783d1'}
+D05C2_METHODS = frozenset(('test_boundary_and_determinism', 'test_cross_view_rejected', 'test_input_immutable_and_ratings_retained', 'test_native_source_chain', 'test_single_attempt_exact', 'test_source_drift_rejected'))
+
+
+def verify_d05c2(root):
+    import ast
+    for path, expected in D05C2_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C2 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_successor_preview.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CSuccessorPreviewTests']
+    require(len(classes) == 1, 'Clase D05-C2 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == 6 and set(names) == D05C2_METHODS, 'Inventario D05-C2 alterado')
+    return len(names)
+
+
 def verify_physical_dev_b04(root):
     import ast
 
@@ -1170,6 +1188,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     physical_dev_d02_count = verify_physical_dev_d02(root)
     physical_dev_b04_count = verify_physical_dev_b04(root)
     d05c_view_count = verify_d05c_view(root)
+    d05c2_count = verify_d05c2(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1267,6 +1286,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'physical_dev_b01_methods':physical_dev_b01_count,
             'physical_dev_b04_methods':physical_dev_b04_count,
             'd05c_prepared_view_methods':d05c_view_count,
+            'd05c2_successor_preview_methods':d05c2_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',

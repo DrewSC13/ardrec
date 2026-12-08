@@ -163,6 +163,21 @@ jobs:
               raise SystemExit('CII_D05C_VIEW_TESTS_FAIL')
           print('CII_D05C_VIEW_MODEL=10/10')
           PYCIID05CVIEW
+      - name: CII D05-C2 candidato nativo A1-A2 / Native A1-A2 candidate
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C2'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_successor_preview.D05CSuccessorPreviewTests')
+          expected = ('test_boundary_and_determinism', 'test_cross_view_rejected', 'test_input_immutable_and_ratings_retained', 'test_native_source_chain', 'test_single_attempt_exact', 'test_source_drift_rejected')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C2_INVENTORY_FAIL')
+          r = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not r.wasSuccessful() or r.testsRun != len(expected) or r.skipped or r.expectedFailures or r.unexpectedSuccesses:
+              raise SystemExit('CII_D05C2_TESTS_FAIL')
+          print('CII_D05C2_MODEL=6/6')
+          PYCIID05C2
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
