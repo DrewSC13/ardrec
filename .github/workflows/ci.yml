@@ -82,6 +82,54 @@ jobs:
               raise SystemExit('CII_PHYSICAL_B01_FAIL')
           print('CII_PHYSICAL_B01=7/7')
           PYCII_PHYSICAL_B01
+      - name: CII DEV offline characterization / Caracterizacion documental
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCII_PHYSICAL_B04'
+          import unittest
+
+          loader = unittest.TestLoader()
+          suite = loader.discover(
+              'lab/tests',
+              pattern='test_cii_physical_dev_characterization.py',
+          )
+
+          expected = {
+              'test_authority_promotion_rejected',
+              'test_bound_inputs_without_numeric_promotion',
+              'test_common_database_contradiction_rejected',
+              'test_disk_identity_reuse_rejected',
+              'test_missing_client_rejected',
+              'test_missing_server_rejected',
+              'test_runtime_promotion_rejected',
+          }
+
+          prefix = (
+              'test_cii_physical_dev_characterization.'
+              'PhysicalDevCharacterizationTests.'
+          )
+
+          def flatten(items):
+              for item in items:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from flatten(item)
+                  else:
+                      yield item.id()
+
+          actual = list(flatten(suite))
+
+          if (loader.errors or len(actual) != 7
+                  or set(actual) != {prefix + x for x in expected}):
+              raise SystemExit('CII_PHYSICAL_B04_INVENTORY_FAIL')
+
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+
+          if (not result.wasSuccessful() or result.testsRun != 7
+                  or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses):
+              raise SystemExit('CII_PHYSICAL_B04_FAIL')
+
+          print('CII_PHYSICAL_B04=7/7')
+          PYCII_PHYSICAL_B04
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
