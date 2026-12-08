@@ -8,15 +8,20 @@ from pathlib import Path
 import stat
 import time
 
+from .r36_source_root import retained_root
+
 ROLES = ('ssh', 'ftp', 'smb')
-CONTRACT = Path('/home/cicada/Development/GitHub/ardrec-patches/DEV-CIERRE-INTEGRAL-20261206/increments/CII-DEV-0049-NATIVE-CONTRACT-20261207T205643485842Z/prospective-native-contract.json')
 PIN = '284b9a37993d036627d4b0955667dab2032c2994f0d5ee72b428eaeabee47ff7'
 SEAL = 'c2ccf0c63efcfdaef6a53e59c2e6e58f99544b54c91f22b0316d15e223edba48'
 QEMU = Path('/usr/bin/qemu-system-x86_64')
 
 
-def contract_status(path=CONTRACT):
+def contract_status(path=None):
     try:
+        if path is None:
+            path = retained_root() / 'DEV-CIERRE-INTEGRAL-20261206/increments/CII-DEV-0049-NATIVE-CONTRACT-20261207T205643485842Z/prospective-native-contract.json'
+        if not path.is_absolute() or '..' in path.parts:
+            raise ValueError('contract_path')
         if any(p.is_symlink() for p in (path, *path.parents)):
             raise ValueError('contract_symlink')
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)

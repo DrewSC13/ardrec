@@ -7,7 +7,7 @@ The output is a view of the blocked successor, NOT a runtime capability.
 from __future__ import annotations
 import hashlib
 import json
-from pathlib import Path
+from .r36_source_root import retained_root
 
 PROTOCOLS = ('ssh', 'ftp', 'smb')
 NATIVE_FACTS = ('structural_readiness','technical_eligibility','physical_authority')
@@ -18,9 +18,6 @@ POLICY_FACTS = ('runtime_policy_approved','trust_provenance_verified',
                 'effective_characterization_verified')
 FACTS = NATIVE_FACTS + POLICY_FACTS
 VALUES = ('FALSO','ND','VERDADERO')
-INC = Path('/home/cicada/Development/GitHub/ardrec-patches/DEV-CIERRE-INTEGRAL-20261206/increments')
-PREV = INC / 'CII-DEV-0062-A3-INTEGRATED-20261208T023434169004Z'
-REVIEW = INC / 'CII-DEV-0062-R01-SIGNED-REVIEW-20261208T024357158499Z' / 'review.json'
 PINS = {'policy': '469fe64b533c7cfc164fb60d7eccb95928d88c6326d97d6c2aea91ec34848d60',
         'a3': '0b52e4d4483751f45ef160fb0a43cddaabc7062b641177b5a418063fba49687e',
         'review': '49463aa8216e44b047bc6673006c6a83af57c009916ff31c969f2124eeef4300'}
@@ -158,6 +155,9 @@ def load():
     from .r36_dev_retained import private_bytes
     from ardrec.state import Truth
     from ardrec.rules.kernel import evaluate
+    INC = retained_root() / 'DEV-CIERRE-INTEGRAL-20261206/increments'
+    PREV = INC / 'CII-DEV-0062-A3-INTEGRATED-20261208T023434169004Z'
+    REVIEW = INC / 'CII-DEV-0062-R01-SIGNED-REVIEW-20261208T024357158499Z' / 'review.json'
     policy=parse_pinned(private_bytes(PREV/'policy-candidate.json'),PINS['policy'])
     report=parse_pinned(private_bytes(PREV/'a3-review.json'),PINS['a3'])
     review=parse_pinned(private_bytes(REVIEW),PINS['review'])

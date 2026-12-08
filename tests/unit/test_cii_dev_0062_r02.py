@@ -203,7 +203,7 @@ class NativeSchemaRegressionTests(unittest.TestCase):
         native._tui_cycle.assert_called_once_with(d)
 
     def test_safe_diagnostic_distinguishes_stage_and_kind(self):
-        with patch.object(view,'load_reports',side_effect=KeyError('secret_fixture')):
+        with patch.object(view,'retained_root',return_value=Path('/fixture')), patch.object(view,'load_reports',side_effect=KeyError('secret_fixture')):
             with self.assertRaises(view.ModelReadError) as cm:view.load_models()
         self.assertIn('MANIFEST_OR_WRAPPER:ALL:KeyError',str(cm.exception))
         self.assertNotIn('secret_fixture',str(cm.exception))

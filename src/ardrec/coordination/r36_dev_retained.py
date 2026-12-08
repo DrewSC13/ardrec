@@ -10,15 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .r36_readonly_dashboard import DashboardError, require
+from .r36_source_root import retained_root
 
-PATCH_ROOT = Path('/home/cicada/Development/GitHub/ardrec-patches')
-LAB = PATCH_ROOT / 'DEV-CIERRE-INTEGRAL-20261206/lab-dev'
-PREP = LAB / 'CII-DEV-0034-20261207T182611656731Z/a1a2-preparation'
-HANDOFF = LAB / 'CII-DEV-0037-INTEGRATED-HANDOFF-20261207T184611970186Z'
-SEMANTIC = LAB / 'CII-DEV-0039-R01-20261207T191235449081Z/semantic-integration.json'
-CAPTURE = PATCH_ROOT / 'R391-DEV-3ef8fb3a732cd7a5cab74bcb61ef9a5adc7440034144eb702b22fa5f6895b013'
-RUNTIME = LAB / 'CII-DEV-0052-INTEGRATED-RUNTIME-20261207T212457791542Z'
-RUNTIME_R01 = LAB / 'CII-DEV-0052-R01-20261207T213132603039Z'
 CAPTURE_MANIFEST_SHA = 'de7adca727645734d58d12d8ea03b84eb7a3303028b8247d3905b88cd3abc71e'
 CAPTURE_SEAL = '7b3362aecb6b8a1a04b8958ec753f177480967967bdb93cd72e7223f3c0fcdbd'
 REVIEW_SHA = '81415910bfc5fb5b6b0dd3b3d95dbf1bdcf6c29887aac704cd4ab391cfa1e7f8'
@@ -189,6 +182,7 @@ def verified_native_review(runtime_raw: bytes) -> dict:
                             require(exact(candidate) == exact(runtime_raw), 'native_review_content_mismatch')
                             return report
     # Search only documented families of local 0040 evidence; no arbitrary tree crawl.
+    LAB = retained_root() / 'DEV-CIERRE-INTEGRAL-20261206/lab-dev'
     for parent in (LAB, LAB.parent / 'increments'):
         for root in sorted(parent.glob('CII-DEV-0040*')):
             if root.is_symlink() or not root.is_dir():
@@ -212,6 +206,14 @@ def verified_native_review(runtime_raw: bytes) -> dict:
 
 def load_retained() -> dict:
     """Read immutable evidence, never execute Rust, a VM or a protocol."""
+    PATCH_ROOT = retained_root()
+    LAB = PATCH_ROOT / 'DEV-CIERRE-INTEGRAL-20261206/lab-dev'
+    PREP = LAB / 'CII-DEV-0034-20261207T182611656731Z/a1a2-preparation'
+    HANDOFF = LAB / 'CII-DEV-0037-INTEGRATED-HANDOFF-20261207T184611970186Z'
+    SEMANTIC = LAB / 'CII-DEV-0039-R01-20261207T191235449081Z/semantic-integration.json'
+    CAPTURE = PATCH_ROOT / 'R391-DEV-3ef8fb3a732cd7a5cab74bcb61ef9a5adc7440034144eb702b22fa5f6895b013'
+    RUNTIME = LAB / 'CII-DEV-0052-INTEGRATED-RUNTIME-20261207T212457791542Z'
+    RUNTIME_R01 = LAB / 'CII-DEV-0052-R01-20261207T213132603039Z'
     docs = {name: pinned(PREP / name, pin) for name, pin in PINS.items()}
     handoff = pinned(HANDOFF / 'integrated-handoff.json', 'b9b768a7484c7c25d757629936a56696734fe1d51bca1a5d44627516dfad54c3')
     semantic = pinned(SEMANTIC, 'be2907d8472faa1dc5b9d244c37fc6e4a308d6ba5e58d6c5fe24cf2dfecccf82')

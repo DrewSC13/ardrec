@@ -14,9 +14,10 @@ from pathlib import Path
 from . import prospective_dev_a3 as a3
 from .r36_dev_retained import private_bytes, project
 
-INC = a3.INC
-R01 = INC/'CII-DEV-0060-R01-INTEGRATED-MODEL-20261208T014305067288Z'
-R02 = INC/'CII-DEV-0060-R02-BOUND-20261208T014644386383Z'
+from .r36_source_root import retained_root
+
+R01 = 'CII-DEV-0060-R01-INTEGRATED-MODEL-20261208T014305067288Z'
+R02 = 'CII-DEV-0060-R02-BOUND-20261208T014644386383Z'
 S01 = '53963b2e29b9ba2039298c09d772f2d6de525a88476ebc921b5c7745c207e89f'
 S02 = '509ababcd9320b0be08239c4ec075f6c00060212bfe94af61069390c6fe9f868'
 KINDS = ('ssh','ftp','smb','bound')
@@ -265,7 +266,8 @@ def _error_label(stage, kind, exc):
 
 def load_models():
     try:
-        reports,_=load_reports(R01,R02)
+        inc = retained_root() / 'DEV-CIERRE-INTEGRAL-20261206/increments'
+        reports,_=load_reports(inc/R01,inc/R02)
     except (OSError,ValueError,KeyError,TypeError,RuntimeError,ImportError,AttributeError) as exc:
         raise ModelReadError(_error_label('MANIFEST_OR_WRAPPER','ALL',exc)) from exc
     output=[]
