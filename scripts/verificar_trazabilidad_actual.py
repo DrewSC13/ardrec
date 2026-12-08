@@ -384,6 +384,31 @@ PHYSICAL_DEV_B01_METHODS = frozenset((
 ))
 
 
+
+def verify_physical_dev_d02(root):
+    """Reviewed D02 preparation extension; not system or experimental acceptance."""
+    import ast
+    pins = {'crates/ardrec-executor/examples/physical_dev_preparation.rs': 'ccb522558baa27b49012dafd237130c7d0fc865442950d930fd61b26c5c5a7fa', 'lab/tests/test_cii_physical_dev_successor.py': '0e4f333a6985e9b88be89ba36bc224fdc4238bbe83f8bce472b6b04faf913804', 'src/ardrec/coordination/physical_dev_successor.py': 'e9311c6262e5ddaa55d65043775398b10b865a13c2a833682e8f237d62a3114e'}
+    expected = ['test_authority_promotion_rejected', 'test_boolean_integer_confusion_rejected', 'test_boundary_valid', 'test_budget_promotion_rejected', 'test_endpoint_cross_segment_rejected', 'test_endpoint_valid', 'test_missing_boundary_rejected', 'test_native_guard_remains_blocked']
+    for path, digest in pins.items():
+        require(
+            hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+            "Fuente D02 modificada: " + path,
+        )
+    source = relative(root, 'lab/tests/test_cii_physical_dev_successor.py')
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    classes = [node for node in tree.body
+               if isinstance(node, ast.ClassDef)
+               and node.name == 'PhysicalDevSuccessorTests']
+    require(len(classes) == 1, 'Clase D02 incorrecta')
+    methods = sorted(node.name for node in classes[0].body
+                     if isinstance(node, ast.FunctionDef)
+                     and node.name.startswith('test_'))
+    require(methods == expected and len(methods) == 8,
+            'Metodos D02 ausentes, nuevos o renombrados')
+    return len(methods)
+
+
 def verify_physical_dev_b01(root):
     import ast
 
@@ -1124,6 +1149,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             "Metodos E3.7 ausentes, nuevos o renombrados")
     cii_observed = verify_cii_inventory(root, observed)
     physical_dev_b01_count = verify_physical_dev_b01(root)
+    physical_dev_d02_count = verify_physical_dev_d02(root)
     physical_dev_b04_count = verify_physical_dev_b04(root)
     baseline = sorted(
         x for x in observed
@@ -1218,6 +1244,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'cii_current_archive_sha256':cii_successor_digest(R287_ARCHIVE_PATH, R287_ARCHIVE_CURRENT_SHA256),
             'cii_reviewed_source_successors':len(CII_SOURCE_SUCCESSORS),
             'cii_python_methods':len(cii_observed),
+            'physical_dev_d02_methods':physical_dev_d02_count,
             'physical_dev_b01_methods':physical_dev_b01_count,
             'physical_dev_b04_methods':physical_dev_b04_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],

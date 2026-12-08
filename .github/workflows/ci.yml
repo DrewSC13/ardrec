@@ -130,6 +130,24 @@ jobs:
 
           print('CII_PHYSICAL_B04=7/7')
           PYCII_PHYSICAL_B04
+      - name: CII D02 RUNNER-VM preparation contract
+        run: |
+          PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIID02'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover(
+              "lab/tests",
+              pattern="test_cii_physical_dev_successor.py",
+          )
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit("CII_D02_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped
+                  or result.expectedFailures
+                  or result.unexpectedSuccesses
+                  or result.testsRun != 8):
+              raise SystemExit("CII_D02_TESTS_FAIL")
+          PYCIID02
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
@@ -2464,6 +2482,10 @@ jobs:
       - name: Verificar identidad del par / Verify peer identity
         run: python3 scripts/verificar_identidad_par.py
 
+      - name: CII D02 native preparation bridge
+        run: |
+          cargo clippy --locked --offline -p ardrec-executor --example physical_dev_preparation -- -D warnings
+          cargo build --locked --offline -p ardrec-executor --example physical_dev_preparation
       - name: AL-06 vertical persisted material / Material persistido Python-Rust
         run: |
           cargo build --locked --offline --package ardrec-executor --example al06_material_vertical
