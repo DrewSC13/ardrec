@@ -265,6 +265,57 @@ def attempt_provenance(attempt, bindings, *, history=()):
     return row
 
 
+def review_bound_reconciliation(store, archive, *, expected_receipt_sha256, expected_policy_sha256,
+                                expected_head, material_root):
+    """Correlate an archived local AL07-v2 checkpoint with native reply ancestry.
+
+    The receipt and policy pins must come from local custody. Re-read material
+    bytes, not the asserted classification. No claim of physical origin, live
+    freshness, authorization or technical A6 sufficiency is made.
+    """
+    from ardrec.clock_archive import ClockArchive
+    from ardrec.evidence.native_support_integrity import open_private_root, read_support
+    from ardrec.live_peer import canonical as wire, digest as byte_digest
+    require(type(archive) is ClockArchive, 'BOUND_RECONCILIATION_ARCHIVE')
+    for pin in (expected_receipt_sha256,expected_policy_sha256,expected_head): fingerprint(pin)
+    require(store.head_sha256==expected_head and store.temporal_status=='PASS', 'BOUND_RECONCILIATION_HEAD')
+    doc=archive.recover(expected_receipt_sha256)
+    require(doc['schema']=='ardrec-al04-clock-archive-2', 'BOUND_RECONCILIATION_VERSION')
+    b=doc['material_binding']; c=doc['context']; policy=b['policy']
+    require(b['policy_sha256']==expected_policy_sha256, 'BOUND_RECONCILIATION_POLICY')
+    state=store.state
+    require(c['record_id']==state.confirmed.record_id and c['execution_id']==state.execution_id and
+            c['configuration_sha256']==state.confirmed.configuration_sha256, 'BOUND_RECONCILIATION_CONTEXT')
+    matches=[a for a in state.attempts if a.identity['attempt_id']==c['attempt_id']]
+    require(len(matches)==1, 'BOUND_RECONCILIATION_ATTEMPT')
+    attempt=matches[0]; req=attempt.identity; payload=req['payload']
+    require(req['scope']=='attempt' and req['simulation'] is False and byte_hash(attempt.request)==c['request_sha256'] and
+            payload['profile_reference']==policy['profile_reference'] and
+            payload['parameters_reference']==policy['parameters_reference'] and req['versions']==policy['versions'] and
+            byte_digest(wire(payload))==policy['payload_sha256'], 'BOUND_RECONCILIATION_REQUEST')
+    receipt=store.reconciliation_receipt(c['query_sha256'])
+    require(receipt['head_before']==c['analytical_head_before'] and receipt['head_after']==c['analytical_head_after'] and
+            receipt['response_sha256']==b['response_sha256'] and receipt['result_sha256']==b['result_sha256'],
+            'BOUND_RECONCILIATION_REPLY')
+    entries=[e for e in store.reconciliation_history if byte_hash(e['query'])==c['query_sha256']]
+    require(len(entries)==1, 'BOUND_RECONCILIATION_QUERY')
+    q=decode_message(entries[0]['query'])
+    require(q['message_id']==c['query_id'] and q['attempt_id']==c['attempt_id'] and
+            q['payload']['request_reference']==req['message_id'], 'BOUND_RECONCILIATION_QUERY')
+    with open_private_root(material_root) as fd:
+        for row in policy['materials'].values():
+            require(read_support(fd,row['sha256'],row['byte_count'])==row['byte_count'], 'BOUND_RECONCILIATION_MATERIAL')
+    require(store.head_sha256==expected_head and archive.recover(expected_receipt_sha256)==doc,
+            'BOUND_RECONCILIATION_CHANGED')
+    report={'schema':'ardrec-al07-bound-native-reconciliation-1','scope':'LOCAL_DOCUMENTARY_CORRELATION_ONLY',
+            'head_sha256':expected_head,'receipt_sha256':expected_receipt_sha256,'policy_sha256':expected_policy_sha256,
+            'attempt_id':c['attempt_id'],'request_sha256':c['request_sha256'],'query_sha256':c['query_sha256'],
+            'reply':receipt,'material_bytes_verified':True,'clock_classification':doc['classification']['status'],
+            'physical_origin_accredited':False,'external_freshness_accredited':False,'technical_truth_accredited':False,
+            'a6':'ND','confirmed_rf':None,'operational_dispatch':False,'p8':'NO-GO'}
+    return {**report,'sha256':digest(report)}
+
+
 def build(
     store_path,
     *,

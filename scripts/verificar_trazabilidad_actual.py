@@ -256,6 +256,113 @@ AL07_TRANSPORT_BASE_SHA256 = "5a4736e67dd50a51d04ba6adbe310e2da361f8283e4dab8bdb
 AL07_RUST_TRANSPORT_BASE_SHA256 = '2b88aa3dfbc692557a9f712d3efab9171996f8023674f3b4ac13b996bcc05401'
 
 
+# CII-DEV-0069-R02: exact successor identities from signed checkpoint 20.
+# Historical registries and prior review maps remain unchanged.
+# These identities establish software traceability, not operational acceptance.
+CII_REVIEWED_CHECKPOINT = '1eb6811fa919ca23d2769b44a3b0ad74c21114e5'
+CII_PREVIOUS_BASE = 'c5d7eb8ddf8be4f9266f4e02bb8c2de23003b2d0'
+CII_SOURCE_SUCCESSORS = {'crates/ardrec-executor/src/timing.rs': ('18190ea3ff2bccbe9a62d58dc977da14b191b3f2a1663f8e5f0972bfe5edbbfa',
+                                          '750ece27b42e04a33fd6757e9263d79f507da2417062bacab8575ed03d487556'),
+ 'lab/tests/test_al04_clock_archive.py': ('f7a967055187fa7146942564940e10bc68035b2c12a8a7a8a0c39cc6d5131071',
+                                          '8a37900964a1aaae8343955a65a6f280c0609924d97f41be4d34fad685e02154'),
+ 'lab/tests/test_al06_dev_binding.py': ('3e7c7d65738cde9f4bd01a9193095d554cd7863facf7aa5ca037d1ad2ac2dea6',
+                                        '209a0cf2a02598ce50875dffd90b6b97edde82ee836899f1e1acf41f93fff175'),
+ 'lab/tests/test_al06_read_lifecycle.py': ('53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e',
+                                           '16333103e01080b792856f19ef47bb3040c22cab811862b66a7b2d493dc23c4c'),
+ 'lab/tests/test_al06_recovery_successor.py': ('3235a7281e0c2125a9eb4275b609608ef14d8f2a3aa6e98e281076d1c88a64a6',
+                                               '1acf7407eaabaa81630f7816b405db297cba83065d0f4daa768dbf409f795240'),
+ 'lab/tests/test_al06_reviewed_result.py': ('7ee2c3c9b151d006747062846fd996332dbb4b5b4f250f57522cd69773644276',
+                                            '3602232730be772108582ab011a42f9637eb17ec76b2c713814e17d93e07a53c'),
+ 'src/ardrec/__main__.py': ('1e7b7efdc02bfdd5ff9d7a8ff89d31f6f775bac7383a60956f34c0302b977c65',
+                            'c12c7144cdb2e95159516fa2ee20dfebd93d60e2f704e2432e48efb099e03046'),
+ 'src/ardrec/clock_archive.py': ('e8c35ecfe9c256e7788cb1dec27e4ee24ecac97f6999aa80727a250720285ea1',
+                                 'e67cc4557785b90197dd52f75e453f2da45faaeb85eed2dd5ffc628b4818abde'),
+ 'src/ardrec/coordination/al07_assessment_contract.py': ('91eac57c0ecd6e25f3d4f633eb840c47a9211dd260eabac49fb2de4a73775f96',
+                                                         '5a8b29962e5d9985acb5e351c48b726e5962d34d220b928a2764bdfe3431e988'),
+ 'src/ardrec/coordination/integrated_analytical_cycle.py': ('9e417115480c1ac0b7bb279eed18594755dc3ec6d966888db8f04052d2f66a17',
+                                                            '18f09c17782120f29b1aca53d1b07b32427a113a2a0ff951c69f26b90cd435c2'),
+ 'src/ardrec/coordination/native_dev_binding.py': ('1b8c9bd2393079b6f7cdc36c50358ff684cb00ba8d7a203573554e40862fd977',
+                                                   '5876663e2c61f095cff6a0b673be982cb82d5cd176c40aca4c11dc9f7f236a40'),
+ 'src/ardrec/coordination/native_dev_query.py': ('61abfefd84e057a87169e94d626f6535b666c544eb5ce17df8498c537a71d030',
+                                                 '138377329a09633432589eef982f3bd31bf4a23141b4b3463cd8ea2480cccb52'),
+ 'src/ardrec/coordination/native_risk_integration.py': ('ee96a5dffbc002184b0e4d8e1cd783f0e60b09b114722d00701e0828bf34f28d',
+                                                        '5b9e9642777a566bd7686554d602110bb43dd8a346efec59cb115876c4ef84f7'),
+ 'src/ardrec/evidence/native_evidence_provenance.py': ('e7b82e3012f226aadc461ad4132418e0e200e48007190d5ca9af432e4cc431ca',
+                                                       'b109553375935a2e0579b16d098a8ab3496b4e63b687119812f1700e7b2ccf59'),
+ 'src/ardrec/evidence/native_support_integrity.py': ('dd40ca70fae914f5bbaad817ca39b80a54f3014e82aecce708b2c30cf77815b3',
+                                                     'dc7d13fb40a61f9060360675b7bc8a9f4c9261a37ccdb6919dfdb15d9df4085b'),
+ 'src/ardrec/frozen_reconciliation.py': ('d849c2a84eb158e5167c44678f36c1ae993545557f6f802b060034e7cbf65522',
+                                         'ef4f2a5b03ba14a49774cc792438f63f914e9e62b2097799cba091b06a5c6dc3'),
+ 'src/ardrec/persistence/__init__.py': ('e415f34d29e1f19a3e5c74fdf307e11da490d65164963b65be90cf71f3a768a8',
+                                        '3bdbf411dcbc59cafc4f96093cfd3bb3a1c0385d2489f741d42e6cdbd58d4ac2'),
+ 'src/ardrec/persistence/analytical_archive.py': ('5b8a61052b24d25ec18f0a85ed8c7df676a6fc9a23053a8224f6d8f0bdaec167',
+                                                  '0730c95b94004265c3769138f032c291384edc0a5b5173ac38a2b072654bb0b8'),
+ 'src/ardrec/protocol_rejection_archive.py': ('204d43bede821b16d901cfd24f3a6a7661bd054efb31f9cfbb05ea01c2997cbc',
+                                              '004648430fe811d68a76e12ce5597550fde994b88b2e48aee556819194241a85'),
+ 'src/ardrec/supervised_reconciliation.py': ('824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007',
+                                             '281538da4c1354c21fc88644c4355696de5aa4ea47b73fe355578bc35d7005bc')}
+CII_NEW_SOURCE_SHA256 = {'crates/ardrec-executor/src/timing/supervision.rs': 'bc2d1aac601e909b73be380dfd12b047f4924f8578017f9da290ed11c33482a1',
+ 'tests/unit/test_cii_dev_0062_r02.py': '32b56c27c8bb82380c4225efb4cd547ee1a0331dd6bac3be2056776eb493503b',
+ 'tests/unit/test_cii_dev_0063_product_cli.py': 'f435fce9f0fb049739f1a8ac4c52035fa859987b6eb13eb7c35bd8108755a272',
+ 'tests/unit/test_cii_dev_0065_model_transaction.py': '9ca18a99a3f8f5ca5b22cb340016133b36057f41a1d1ee8a33805bda9eabf566',
+ 'tests/unit/test_cii_dev_0068_retained_root.py': 'ab7097f48530730c4ad3934b2aa5935cb53fea7b13db81a37f218ce15bd4ada7'}
+CII_PYTHON_IDS = frozenset(('test_cii_dev_0062_r02.NativeIntegrationTests.test_native_kernel_cut_fixture',
+ 'test_cii_dev_0062_r02.NativeSchemaRegressionTests.test_declared_cycle_calls_native_validator',
+ 'test_cii_dev_0062_r02.NativeSchemaRegressionTests.test_missing_declared_cycle_and_promotion_are_rejected',
+ 'test_cii_dev_0062_r02.NativeSchemaRegressionTests.test_report_without_analysis_is_not_given_an_envelope',
+ 'test_cii_dev_0062_r02.NativeSchemaRegressionTests.test_report_without_cycle_uses_native_digest_not_cycle',
+ 'test_cii_dev_0062_r02.NativeSchemaRegressionTests.test_safe_diagnostic_distinguishes_stage_and_kind',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_cut_three_rows_no_promotion',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_exact_pinned_json',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_identity_tamper_even_resealed',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_independent_errors',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_manifest_rejects_tampered_member_and_symlink',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_model_navigation_wrap_and_a3',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_model_nonpromotion',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_model_projection_real_fields_and_redaction',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_promotion_even_resealed',
+ 'test_cii_dev_0062_r02.SourceAndViewTests.test_review_scope_tamper',
+ 'test_cii_dev_0063_product_cli.ProductTests.test_numeric_exact',
+ 'test_cii_dev_0063_product_cli.ProductTests.test_numeric_reject',
+ 'test_cii_dev_0063_product_cli.ProductTests.test_summary_boundaries',
+ 'test_cii_dev_0063_product_cli.ProductTests.test_summary_partial_no_promotion',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_drift_before_install',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_mode_conflict',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_native_pin_mismatch_before_archive_open',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_pinned_install_calls_native_archive',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_plan_mismatch_no_write',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_plan_never_installs',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_readback_mismatch',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_recovery_is_explicit',
+ 'test_cii_dev_0065_model_transaction.ModelTransactionTests.test_reject_operational_promotion',
+ 'test_cii_dev_0068_retained_root.RetainedRootTests.test_explicit_directory',
+ 'test_cii_dev_0068_retained_root.RetainedRootTests.test_missing_and_file_rejected',
+ 'test_cii_dev_0068_retained_root.RetainedRootTests.test_relative_traversal_and_root_rejected',
+ 'test_cii_dev_0068_retained_root.RetainedRootTests.test_symlink_and_ancestor_rejected',
+ 'test_cii_dev_0068_retained_root.RetainedRootTests.test_unconfigured'))
+CII_PYTHON_MODULES = frozenset(x.split('.')[0] for x in CII_PYTHON_IDS)
+CII_RUST_TEST_PATH = 'crates/ardrec-executor/src/timing/supervision.rs'
+CII_RUST_TEST_IDS = frozenset(('exact_interval_bounds', 'suspend_and_utc_jump_are_distinct', 'invalid_intervals_rejected', 'changed_process_is_not_promoted', 'changed_boot_is_not_promoted', 'failed_origin_is_not_promoted'))
+
+
+def cii_successor_digest(path, previous):
+    revision = CII_SOURCE_SUCCESSORS.get(path)
+    if revision is None:
+        return previous
+    require(previous == revision[0], 'Huella predecesora CII alterada: ' + path)
+    return revision[1]
+
+
+def verify_cii_inventory(root, observed):
+    for path, digest in CII_NEW_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+                'Fuente CII modificada: ' + path)
+    actual = [x for x in observed if x.split('.')[0] in CII_PYTHON_MODULES]
+    require(len(CII_PYTHON_IDS) == 34 and len(actual) == 34
+            and set(actual) == CII_PYTHON_IDS, 'Metodos Python CII incompletos')
+    return actual
+
+
 def reviewed_source_digest(path, historical_digest):
     # AL-06-0068-R1: exact reviewed successors; preserve the R26 historical registry.
     if path == 'src/ardrec/reconciliation.py':
@@ -631,9 +738,15 @@ def verify_p8_rust_inventory(observed, checks):
     require(len(persisted_extension) == 5 and not (set(expected) & set(persisted_extension)),
             "Extension Rust AL-06-0025 incompleta o con colisiones")
     expected.update(persisted_extension)
+    require(len(expected) == 131, "Inventario Rust previo CII alterado")
+    cii_extension = {CII_RUST_TEST_PATH + "::" + name: name
+                     for name in CII_RUST_TEST_IDS}
+    require(len(cii_extension) == 6 and not (set(expected) & set(cii_extension)),
+            "Extension Rust CII incompleta o con colisiones")
+    expected.update(cii_extension)
     require(
-        len(expected) == 131
-        and len(observed) == 131
+        len(expected) == 137
+        and len(observed) == 137
         and observed == expected,
         "Inventario Rust incompleto"
     )
@@ -642,7 +755,8 @@ def verify_p8_rust_inventory(observed, checks):
         "historical_rust_tests": 73,
         "p8_r53_r54_rust_tests": 24,
         "p9_r11_rust_tests": 4,
-        "current_rust_lib_tests": 131,
+        "current_rust_lib_tests": 137,
+        "cii_supervision_rust_tests": 6,
         "al06_persisted_material_rust_tests": 5,
         "al06_bound_journal_rust_tests": 5,
         "al06_receipt_rust_tests": 3,
@@ -661,29 +775,29 @@ def verify_al06_reviewed_sources(root):
     )
     for path, expected in (AL06_0073_CURRENT_SHA256 | AL06_0074_CURRENT_SHA256 | AL06_0075_CURRENT_SHA256 | AL06_0076_CURRENT_SHA256 | AL06_0077_CURRENT_SHA256 | AL06_0078_CURRENT_SHA256 | AL06_0079_CURRENT_SHA256 | AL06_0080_CURRENT_SHA256 | AL06_0081_CURRENT_SHA256 | AL06_0082_CURRENT_SHA256 | AL06_0083_CURRENT_SHA256 | AL06_0084_CURRENT_SHA256 | AL06_0085_CURRENT_SHA256 | AL06_0086_CURRENT_SHA256 | AL06_0087_CURRENT_SHA256 | AL06_0088_CURRENT_SHA256 | AL06_0089_CURRENT_SHA256 | AL06_0090_CURRENT_SHA256 | AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).items():
         require(
-            hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+            hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, expected),
             'Fuente AL-06-0073 modificada: ' + path,
         )
     require(
         hashlib.sha256(relative(root, E3_7_NATIVE_PATH).read_bytes()).hexdigest()
-        == AL06_0087_CURRENT_SHA256[E3_7_NATIVE_PATH],
+        == cii_successor_digest(E3_7_NATIVE_PATH, AL06_0087_CURRENT_SHA256[E3_7_NATIVE_PATH]),
         'Fuente de persistencia AL-06-0073 modificada',
     )
     # AL-06-0072: bounded dimension batch and downstream view.
     al06_0072_previous = {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac'}
     al06_0072_current = {'src/ardrec/coordination/native_admission.py': '79e9367c0f4fc43b7a93d7b51b426ae1ad5bf3db4e5ecc1af9786d4886b0a029', 'lab/tests/test_al06_read_lifecycle.py': '53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e'}
     for path, digest in {'src/ardrec/coordination/native_admission.py': '79e9367c0f4fc43b7a93d7b51b426ae1ad5bf3db4e5ecc1af9786d4886b0a029', 'lab/tests/test_al06_read_lifecycle.py': '53dfd3ff2d8e854d7d7114b6e386a377bfe6461d567eae5073427e4a15d1561e', 'docs/AL-06-0072-dimension-batch-analytical-continuity.md': 'a20f7a57af819257f7d355d63ef0f9b3c677c61a88af088020258759234321ca'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, digest),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, digest)),
                 "Fuente AL-06-0072 modificada: " + path)
     # AL-06-0071: exact source-bound proposed dimension review.
     for path, digest in {'src/ardrec/coordination/native_admission.py': '4378c6678686ded12579e3b916da4174ca64c1b27ddd4c1322cd5bb8d7b4dc58', 'lab/tests/test_al06_read_lifecycle.py': 'f2267465a85bcccb8d1933efb2e5ca0d94086c1c12f84a4decdc0825203814ac', 'docs/AL-06-0071-source-bound-dimension-review.md': 'd0f1057974c11ebdba05366c8a3f4e53c84550b72872c43667fa7939a1e876d7'}.items():
         if path in al06_0072_current:
             require(digest == al06_0072_previous[path], 'Huella historica AL-06-0072 alterada: ' + path)
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, al06_0072_current.get(path, digest)),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, al06_0072_current.get(path, digest))),
                 "Fuente AL-06-0071 modificada: " + path)
     # AL-06-0069: supervisor integration.
     for path, digest in {'src/ardrec/supervised_reconciliation.py': '824af7d2538c5e3f4aba1a4e52e8d2ef2a46e7eed78eafcc384b022ac682e007', 'lab/tests/test_al07_supervised_reconciliation.py': '6e4d5806dcea39ce3b696e93aeaec7c9a191d1644b9ddbe79b0742f9cfbb20ec', 'docs/AL-06-0069-a10-supervisor-integration.md': '18458ad750377d1476a841bc4d13909ea40d38e95f171b77ccf00c1f1105b1fd'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, digest),
                 "Fuente AL-06-0069 modificada: " + path)
     # AL-06-0068: A10 durable budget advance.
     for path, digest in {'src/ardrec/reconciliation.py': '286ded614c23d2e137a42e3dab2914d16096770901e53a5dd1bdbe35b0327b8c', 'tests/unit/test_reconciliation.py': 'b91abee9232243b5e4af4824d1f94119b0438b4148870654ad87f779c23efb2c', 'docs/AL-06-0068-a10-budget-advance.md': '884c84237fa3a8ab141083dc3ed71e5db8ca45d1f36ca68682ed36c25c3ef29a'}.items():
@@ -691,7 +805,7 @@ def verify_al06_reviewed_sources(root):
                 "Fuente AL-06-0068 modificada: " + path)
     # AL-06-0062: exact bound native support rejection.
     for path, digest in {'src/ardrec/evidence/native_support_integrity.py': 'ee5e359850d98e3061c48a899cfe493ed990139f12729559b8e175b978c1cbaf', 'lab/tests/test_r361_native_support_integrity.py': '418072eac3ad49523b4edcee7ea1e271b7afce598f1faa13af4ec982243442ec', 'docs/AL-06-0062-native-support-rejection.md': '3c7fa906373d0bfe09c217644f5ef9dffcc20218bf5d3f7f98ae630e65a05d37'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == AL06_0079_CURRENT_SHA256.get(path, digest),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, AL06_0079_CURRENT_SHA256.get(path, digest)),
                 "Fuente AL-06-0062/0079 modificada: " + path)
     # AL-06-0059: declared evidence projection.
     for path, digest in {'src/ardrec/evidence/evidence_revision.py': 'df317874ce9d40881d31cd0e630dcbf67631b5c01c40ed306ce70207c8adb851', 'lab/tests/test_r279_evidence_revision.py': '415b1979d83aeeb02e2011e9735a08c0facb41a4a59c19204d73903ce6226163', 'docs/AL-06-0059-declared-evidence-projection.md': '671379e59df70a4b244b559e3d86fba9c5033c6769fa7297639e4d9cc2a07701'}.items():
@@ -718,7 +832,7 @@ def verify_al06_reviewed_sources(root):
                 'Huella historica AL-06-0030 alterada: ' + path)
     for path, historical in AL06_SOURCE_SHA256.items():
         digest = (AL06_0030_CURRENT_SHA256 | AL06_0073_CURRENT_SHA256 | AL06_0076_CURRENT_SHA256 | AL06_0081_CURRENT_SHA256 | AL06_0082_CURRENT_SHA256 | AL06_0083_CURRENT_SHA256 | AL06_0084_CURRENT_SHA256 | AL06_0085_CURRENT_SHA256 | AL06_0086_CURRENT_SHA256 | AL06_0087_CURRENT_SHA256 | AL06_0088_CURRENT_SHA256 | AL06_0089_CURRENT_SHA256 | AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, historical)
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, digest),
                 'Fuente AL-06 modificada: ' + path)
     # AL-06-0071: retain exact AL-06-0030 historical pins.
     al06_0071_historical = {'src/ardrec/coordination/native_admission.py': '8ff950ff4bb29af1545835589a0fe57498cefca4c86836d23c487721689dd87b', 'lab/tests/test_al06_read_lifecycle.py': '98730f5a419b9e429003b47b4628430523904d279d076bfd50dc824f4b4071d9'}
@@ -729,7 +843,7 @@ def verify_al06_reviewed_sources(root):
         if path not in AL06_SOURCE_SHA256:
             if path in al06_0072_current:
                 require(al06_0071_current[path] == al06_0072_previous[path], 'Huella historica AL-06-0072 alterada: ' + path)
-            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, al06_0072_current.get(path, al06_0071_current.get(path, digest))),
+            require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, (AL06_0091_CURRENT_SHA256 | AL06_0092_CURRENT_SHA256 | AL06_0093_CURRENT_SHA256 | AL06_0094_CURRENT_SHA256 | AL06_0095_CURRENT_SHA256 | AL06_0096_CURRENT_SHA256).get(path, al06_0072_current.get(path, al06_0071_current.get(path, digest)))),
                     'Fuente AL-06-0030 modificada: ' + path)
 
     # AL-06-0038: Rust-to-A10 vertical regression pins.
@@ -762,7 +876,7 @@ def verify_al06_reviewed_sources(root):
     # AL-06-0036: exact reviewed successors; retain AL-06-0032 pins above/below.
     al06_0036 = {'src/ardrec/coordination/native_dev_query.py': 'c602b51245da8f0af08b596c7a9f1f9de4d3605d3138445bdf538f001d3f99bb', 'lab/tests/test_al06_native_query.py': 'ca53461c6937f46f9519bb5cc4e4060a15d15323c1bf9bd9e36233a00b599191'}
     for path, digest in {'src/ardrec/__main__.py': '1e7b7efdc02bfdd5ff9d7a8ff89d31f6f775bac7383a60956f34c0302b977c65', 'src/ardrec/coordination/native_dev_query.py': '1bb2040c94a8cd81e831c7aa8a8d892dc26393df1396e25da9e7bd094a7103b8', 'lab/tests/test_al06_native_query.py': '864693df7b8f8887b4843856867edc0063c8949c9da5ff879686646e1fe5e549', 'docs/AL-06-0032-native-query.md': '3987942146ef2644f49182af9687addced38c28297d684c7cd9955bec2c259e5'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == (AL06_0075_CURRENT_SHA256 | AL06_0078_CURRENT_SHA256 | AL06_0080_CURRENT_SHA256 | AL06_0081_CURRENT_SHA256 | AL06_0082_CURRENT_SHA256 | AL06_0083_CURRENT_SHA256 | AL06_0084_CURRENT_SHA256 | AL06_0085_CURRENT_SHA256 | AL06_0086_CURRENT_SHA256 | AL06_0087_CURRENT_SHA256 | AL06_0088_CURRENT_SHA256 | AL06_0089_CURRENT_SHA256).get(path, al06_0044.get(path, al06_0043.get(path, al06_0041.get(path, al06_0039.get(path, al06_0037.get(path, al06_0036.get(path, digest))))))),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, (AL06_0075_CURRENT_SHA256 | AL06_0078_CURRENT_SHA256 | AL06_0080_CURRENT_SHA256 | AL06_0081_CURRENT_SHA256 | AL06_0082_CURRENT_SHA256 | AL06_0083_CURRENT_SHA256 | AL06_0084_CURRENT_SHA256 | AL06_0085_CURRENT_SHA256 | AL06_0086_CURRENT_SHA256 | AL06_0087_CURRENT_SHA256 | AL06_0088_CURRENT_SHA256 | AL06_0089_CURRENT_SHA256).get(path, al06_0044.get(path, al06_0043.get(path, al06_0041.get(path, al06_0039.get(path, al06_0037.get(path, al06_0036.get(path, digest)))))))),
                 'Fuente AL-06-0032/0036 modificada: ' + path)
     require(hashlib.sha256(relative(root, 'docs/AL-06-0036-native-analysis-export.md').read_bytes()).hexdigest() == '971bdc7d095e2b04d15d7493bfdfa92a992a0443d455da37c3051e4e742bcbfa',
             'Fuente AL-06-0036 modificada: ' + 'docs/AL-06-0036-native-analysis-export.md')
@@ -777,7 +891,7 @@ def verify_al06_reviewed_sources(root):
             "Fuente AL-06-0047 modificada")
     # AL-06-0034: new prospective binding sources only.
     for path, digest in {'src/ardrec/coordination/native_dev_binding.py': '53c460c6081a95d1e38a6912c979cee3b1016d8d59e69dd3f9dc146ef02096b5', 'lab/tests/test_al06_dev_binding.py': 'ff1d3473057de2e911adb11d162031477077fd8258867630d9a600f52779c301', 'docs/AL-06-0034-native-dev-binding.md': '8c50d6eb4ee943f98667ed49588de7980ff0151ecaaab8584be445aad7983342'}.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0048.get(path, al06_0047.get(path, al06_0037.get(path, digest))),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, al06_0048.get(path, al06_0047.get(path, al06_0037.get(path, digest)))),
                 'Fuente AL-06-0034 modificada: ' + path)
     require(hashlib.sha256(relative(root, 'docs/AL-06-0037-dev-plan-consultation.md').read_bytes()).hexdigest() == al06_0037['docs/AL-06-0037-dev-plan-consultation.md'],
             'Fuente AL-06-0037 modificada: docs/AL-06-0037-dev-plan-consultation.md')
@@ -826,7 +940,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     require(evidence['new_increment_execution'] == 'PENDING_LOCAL_AND_REMOTE_VERIFICATION', 'Evidencia de esta revisión inventada')
     sources = registry['source_files']
     for path, digest in sources.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == reviewed_source_digest(path, digest), 'Fuente modificada: ' + path)
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, reviewed_source_digest(path, digest)), 'Fuente modificada: ' + path)
     required_sources = {c['path'] for c in checks.values()} | {p for c in components.values() for p in c['modules']}
     required_sources |= {'docs/traceability/development-v1.json','docs/traceability/evidence-v1.json','docs/traceability/alignment-current-v1.json','docs/traceability/point-1-closure-v1.json','docs/acceptance/system-v1.json','docs/acceptance/current-coverage-v1.json','docs/acceptance/current-coverage-v2.json','tests/fixtures/model-reference-v1.json'}
     require(set(sources) == required_sources, 'Procedencia incompleta o ajena')
@@ -882,18 +996,20 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     for path, digest in AL07_SOURCE_SHA256.items():
         if path in al06_0069_current:
             require(digest == al06_0069_historical[path], "Huella historica AL-07 alterada: " + path)
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == al06_0069_current.get(path, digest),
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, al06_0069_current.get(path, digest)),
                 "Fuente AL-07 modificada: " + path)
     for path, digest in AL04_SOURCE_SHA256.items():
-        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == cii_successor_digest(path, digest),
                 "Fuente AL-04 modificada: " + path)
     e37_observed = sorted(x for x in observed
                           if x.split(".")[0] in E3_7_TEST_MODULES)
     require(len(E3_7_TEST_IDS) == 66 and e37_observed == sorted(E3_7_TEST_IDS),
             "Metodos E3.7 ausentes, nuevos o renombrados")
+    cii_observed = verify_cii_inventory(root, observed)
     baseline = sorted(
         x for x in observed
-        if x.split(".")[0] not in E3_7_TEST_MODULES
+        if x not in CII_PYTHON_IDS
+        and x.split(".")[0] not in E3_7_TEST_MODULES
         and not x.startswith((TOOL_TEST + '.', R7_TEST_MODULE + '.',
                              R8_TEST_MODULE + '.', R236_TEST_MODULE + '.', R287_TEST_MODULE + '.', R294_TEST_MODULE + '.'))
     )
@@ -913,7 +1029,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             )
             rust_observed[test_id] = name
 
-    verify_p8_rust_inventory(rust_observed, checks)
+    rust_inventory = verify_p8_rust_inventory(rust_observed, checks)
     require(sum(c['kind']=='INTEGRATION_SCRIPT' for c in checks.values())==7, 'Faltan verificadores de integración')
     require((registry['baseline_python_tests'],registry['baseline_rust_tests'],registry['integration_scripts'])==(405,73,7), 'Conteos de base alterados')
     for cid, c in components.items():
@@ -980,6 +1096,11 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'r294_reviewed_source_count':len(R294_SOURCE_SHA256),
             'r287_archive_identity_tests':len(r287_observed),
             'r287_reviewed_archive_sha256':R287_ARCHIVE_CURRENT_SHA256,
+            'cii_current_archive_sha256':cii_successor_digest(R287_ARCHIVE_PATH, R287_ARCHIVE_CURRENT_SHA256),
+            'cii_reviewed_source_successors':len(CII_SOURCE_SUCCESSORS),
+            'cii_python_methods':len(cii_observed),
+            'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
+            'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',
             'system_functional_acceptance':'PENDING','experimental_validation':'NOT_RUN'}
 

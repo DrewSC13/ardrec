@@ -297,6 +297,9 @@ def render(report):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ['retained-review']:
+        from ardrec.coordination.retained_dev_review import main as retained_main
+        return retained_main(argv[1:])
     if argv[:1] == ['dev-semantics']:
         from ardrec.coordination.r392_dev_review import main as semantics_main
         return semantics_main(argv[1:])

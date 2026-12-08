@@ -213,7 +213,18 @@ def reconcile(store, *, worker_path, expected_worker_sha256, journal_path,
                         'worker_sha256':expected_worker_sha256, 'pid':child.pid, 'boot_id':boot_id,
                         'earliest_ns':issued, 'latest_ns':latest}
                     try:
-                        archive_ref = timing_archive.record(raw_receipt, context=context, capture=capture)
+                        checkpoint = None if _binding is None else _binding.retained_material_checkpoint()
+                        if checkpoint is None:
+                            archive_ref = timing_archive.record(raw_receipt, context=context, capture=capture)
+                        else:
+                            receipt = store.reconciliation_receipt(digest(query))
+                            need(receipt['head_before']==expected_head and receipt['head_after']==store.head_sha256,
+                                 'material_reply_head')
+                            material_binding = {**checkpoint,'peer_policy':policy,
+                                'peer_policy_sha256':digest(canonical(policy)),
+                                'response_sha256':receipt['response_sha256'],'result_sha256':receipt['result_sha256']}
+                            archive_ref = timing_archive.record(raw_receipt, context=context, capture=capture,
+                                                               material_binding=material_binding)
                         archive_status = 'PERSISTED'
                     except (OSError, ValueError, TypeError, RecursionError):
                         # The durable decision already exists. Retention failure is separate.

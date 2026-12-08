@@ -23,9 +23,12 @@ def fixture():
 
 class SessionTests(unittest.TestCase):
     def setUp(self):
+        self.prepare_protocol('ssh')
+
+    def prepare_protocol(self, protocol):
         self.source=fixture(); self.pin=self.source['sha256']
         self.plan=session.build_plan(self.source,self.pin,'1'*32,['2'*32,'3'*32,'4'*32],['5'*32,'6'*32,'7'*32])
-        row=self.plan['sessions'][0]; self.bound=session.binding(row,self.plan)
+        row=next(r for r in self.plan['sessions'] if r['protocol']==protocol); self.bound=session.binding(row,self.plan)
         self.objects={}
         for name,phase in [('identity-before.json','BEFORE'),('identity-after.json','AFTER')]:
             self.objects[name]=canonical(dict(self.bound,schema=session.SCHEMA+'-identity',phase=phase,

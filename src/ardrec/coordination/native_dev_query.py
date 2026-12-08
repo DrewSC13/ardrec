@@ -26,6 +26,9 @@ from ardrec.persistence.analytical_archive import AnalyticalArchive
 
 SCHEMA='ardrec-al06-retained-native-query-1'
 DIRS=('native-store','native-archive','rust-material-and-journal/supports','rust-material-and-journal/parameters')
+BOUND_DIRS=('bound-clock','bound-material')
+BOUND_INPUT=SCHEMA+'-bound-assessment-input-1'
+BOUND_REVIEW=SCHEMA+'-bound-assessment-review-1'
 PINS=('head_sha256','snapshot_sha256','source_sha256','provenance_sha256','receipt_material_sha256','consumer_sha256')
 MAX_FILES=4096
 MAX_FILE=16*1024*1024
@@ -55,10 +58,11 @@ def read_private(path,limit=MAX_FILE):
         return raw
     finally: os.close(fd)
 
-def scan(root, dest=None):
+def scan(root, dest=None, *, directories=DIRS):
     """Bounded exact content inventory, optionally copied to a new private root."""
+    need(directories in (DIRS,BOUND_DIRS),'A10_INVENTORY_SCOPE')
     private_dir(root); files={}; total=0
-    for name in DIRS:
+    for name in directories:
         src=private_dir(root/name)
         if dest is not None: (dest/name).mkdir(mode=0o700,parents=True,exist_ok=True)
         stack=[src]
@@ -826,12 +830,103 @@ def _review_retained_cycle(consumer, source, material_report, history, analysis,
     return {**body, 'sha256': digest(body)}
 
 
-def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,include_decision=False,model_input=None,include_history=False,include_cycle=False,_archive_inputs=None):
+def _read_bound_input(root, spec):
+    """Pinned, path-free signed producer input; native sources come from query."""
+    need(type(spec) is tuple and len(spec)==2, 'A10_BOUND_ARGUMENTS')
+    path, expected = Path(spec[0]), pin(spec[1])
+    need(path.is_absolute() and path.parent==root and path.name.endswith('.json'),
+         'A10_BOUND_INPUT_PATH')
+    raw=read_private(path,2*1024*1024)
+    need(hashlib.sha256(raw).hexdigest()==expected,'A10_BOUND_INPUT_PIN')
+    doc=parse(raw)
+    need(type(doc) is dict and set(doc)=={'schema','scope','bundle_sha256','files',
+         'expected_signed_sha256','arguments'} and doc['schema']==BOUND_INPUT and
+         doc['scope']=='RETAINED_SIGNED_DEV_ONLY' and canonical(doc)==raw,'A10_BOUND_INPUT_SCHEMA')
+    pin(doc['bundle_sha256']); pin(doc['expected_signed_sha256'])
+    need(type(doc['files']) is dict and 0<len(doc['files'])<=MAX_FILES,'A10_BOUND_FILES')
+    for value in doc['files'].values(): pin(value)
+    return doc,raw,path
+
+
+def _bound_arguments(doc, native, clone):
+    """Reject caller paths/context; inject exact private clone and native inputs."""
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    args=deepcopy(doc['arguments'])
+    need(type(args) is dict and set(args)=={'lifecycle_kwargs','expected_lifecycle_sha256',
+        'expected_review_sha256','calibration','expected_calibration_sha256','receipt_set',
+        'expected_receipt_set_sha256','trust','expected_trust_sha256','source','expected_source_sha256',
+        'revocation','expected_revocation_sha256','now','expected_producer_sha256'},'A10_BOUND_ARG_FIELDS')
+    for key in args:
+        if key.startswith('expected_'): pin(args[key])
+    need(type(args['now']) is str and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',args['now'])
+         is not None,'A10_BOUND_REPLAY_TIME')
+    args['now']=datetime.strptime(args['now'],'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+    life=args['lifecycle_kwargs']
+    need(type(life) is dict and set(life)=={'policy','expected_policy_sha256','expected_chain_sha256',
+         'chain_kwargs','read_sufficiency_kwargs'},'A10_BOUND_LIFECYCLE_FIELDS')
+    chain=life['chain_kwargs']; read=life['read_sufficiency_kwargs']
+    need(type(chain) is dict and set(chain)=={'references','expected_reference_sha256','family_kwargs'} and
+         type(read) is dict and set(read)=={'plan','expected_plan_sha256','receipt_kwargs'},'A10_BOUND_CHAIN_FIELDS')
+    family=chain['family_kwargs']
+    need(type(family) is dict and set(family)=={'plan','expected_plan_sha256','support_kwargs'},'A10_BOUND_FAMILY_FIELDS')
+    support=family['support_kwargs']
+    need(type(support) is dict and set(support)=={'manifest','expected_manifest_sha256'} and
+         read['receipt_kwargs']=={},'A10_BOUND_PATH_OVERRIDE')
+    support.update(provenance_kwargs=deepcopy(native),support_root=clone/DIRS[2])
+    read['receipt_kwargs']=dict(provenance_kwargs=deepcopy(native),support_root=clone/DIRS[2],parameter_root=clone/DIRS[3])
+    args.update(receipt_archive_path=clone/BOUND_DIRS[0],material_root=clone/BOUND_DIRS[1])
+    return args
+
+
+def _bound_cycle_rows(cycle, units, bound):
+    """One presentation binding, not an admission or publication API."""
+    from ardrec.coordination import al07_assessment_contract as engine
+    from ardrec.coordination import native_admission as admission
+    signed,plan=bound['signed'],bound['numeric_plan']; produced=signed['producer']
+    for doc in (bound,signed,plan,produced):
+        need(type(doc) is dict and doc.get('sha256')==digest({k:v for k,v in doc.items() if k!='sha256'}),
+             'A10_BOUND_REPORT_PIN')
+    pin(bound['input_sha256'])
+    need(bound['schema']==BOUND_REVIEW and bound['scope']=='RETAINED_SIGNED_DEV_ONLY' and
+         signed['schema']==engine.SIGNED and produced['schema'] in {engine.BOUND_REPORT, engine.TYPED_BOUND_REPORT, engine.SCOPED_BOUND_REPORT} and
+         plan['schema']==engine.NUMERIC_TRANSITION and plan['signed_sha256']==signed['sha256'] and
+         plan['producer_sha256']==produced['sha256'] and plan['consumer_sha256']==cycle['consumer_sha256'] and
+         produced['provenance_sha256']==cycle['provenance_sha256'] and
+         all(plan[k]==cycle[k] for k in admission.CANDIDATE_CONTEXT),'A10_BOUND_CYCLE_CONTEXT')
+    need(signed['signatures_verified'] is True and signed['trust_root_accredited'] is False and
+         signed['physical_origin_accredited'] is False and signed['confirmed_rf'] is None and
+         signed['technical_truth_accredited'] is False and signed['operational_dispatch'] is False and
+         plan['numeric_publication_allowed'] is False and plan['published_generation'] is None and
+         plan['technical_truth_accredited'] is False and plan['operational_dispatch'] is False and
+         signed['p8']==plan['p8']==bound['p8']=='NO-GO','A10_BOUND_CYCLE_BOUNDARY')
+    by_id={u['service_scenario_id']:u for u in units}
+    rows={u['service_scenario_id']:u for u in plan['services']}
+    need(len(rows)==len(plan['services'])==len(by_id)==len(units) and set(rows)==set(by_id),
+         'A10_BOUND_CYCLE_SERVICE_SCOPE')
+    need(all(d['service_scenario_id'] in rows for d in produced['decisions']),'A10_BOUND_DECISION_SCOPE')
+    result={}
+    for sid,r in rows.items():
+        need(r['predecessor_role_pins']==by_id[sid]['role_pins'] and
+             r['confirmed_rf'] is None and r['new_confirmed_samples']==0 and
+             r['state_transition'] is None and r['numeric_publication_allowed'] is False,
+             'A10_BOUND_CYCLE_ROLE_OR_AUTHORITY')
+        result[sid]={'a6_bound_decisions':[d for d in produced['decisions'] if d['service_scenario_id']==sid],
+                     'a7_dev_candidate_analysis':r['candidate_analysis'],
+                     'a9_numeric_publication_allowed':False}
+    return result
+
+
+def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,include_decision=False,model_input=None,include_history=False,include_cycle=False,bound_input=None,_archive_inputs=None):
     need(type(include_cycle) is bool, 'A10_CYCLE_OPTION')
+    need(bound_input is None or (include_cycle and prepared is None and model_input is None),'A10_BOUND_MODE')
     if include_cycle:
         include_analysis = include_history = include_decision = True
     need(os.geteuid()!=0,'A10_ROOT_FORBIDDEN')
     root=private_dir(root); bundle_path=Path(bundle_path)
+    bound_doc,bound_raw,bound_path=(None,None,None) if bound_input is None else _read_bound_input(root,bound_input)
+    if bound_doc is not None:
+        need(bound_path!=bundle_path and bound_doc['bundle_sha256']==expected,'A10_BOUND_BUNDLE_PIN')
     raw=read_private(bundle_path,2*1024*1024)
     need(hashlib.sha256(raw).hexdigest()==pin(expected),'A10_BUNDLE_PIN')
     b=parse(raw)
@@ -847,6 +942,8 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
     try:
         with TemporaryDirectory(prefix='ardrec-a10-read-') as temporary:
             clone=Path(temporary).resolve(); need(scan(root,clone)==b['files'],'A10_ORIGINAL_INVENTORY')
+            if bound_doc is not None:
+                need(scan(root,clone,directories=BOUND_DIRS)==bound_doc['files'],'A10_BOUND_INVENTORY')
             kw={'catalog':cat,'expected_catalog_sha256':sources['expected_catalog_sha256'],
                 'expected_head':pins['head_sha256'],'archive_path':clone/'native-archive',
                 'expected_snapshot':pins['snapshot_sha256'],'semantic_sources':sources,
@@ -856,6 +953,8 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                 with DurableStore.open(store_path,record_id=cat['record_id'],configuration_sha256=cat['configuration_sha256'],
                     expected_head=kw['expected_head'],analytical_archive=archive,semantic_sources=sources,
                     expected_semantic_source_sha256=pins['source_sha256']) as s:
+                    from ardrec.state import InvocationPhase
+                    invocation_active=s.state.invocation is InvocationPhase.EN_CURSO
                     recovery_action = s.recovery_action
                     need(recovery_action == 'NONE' or (include_cycle and recovery_action in {
                         'RECONCILE_ATTEMPT','RECONCILE_QUERY_INCOMPLETE','INCORPORATE_RESULT','PUBLISH_CANDIDATE','INVOCATION_ENDED'}),
@@ -895,6 +994,20 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                  and v['snapshot_sha256']==p['snapshot_sha256'] and v['current_state_sha256']==p['state_sha256']
                  and m['provenance_sha256']==p['sha256'],'A10_IDENTITY')
             need(not v['dispatch_allowed'] and not m['operational_dispatch'] and m['a6']=='ND' and m['confirmed_rf'] is None,'A10_BOUNDARY')
+            bound=None
+            if bound_doc is not None:
+                from ardrec.coordination import al07_assessment_contract as engine
+                args=_bound_arguments(bound_doc,kw,clone)
+                signed=engine.evaluate_signed(store_path,**args)
+                engine._sealed(signed,bound_doc['expected_signed_sha256'])
+                need(signed['producer']['schema'] in {engine.BOUND_REPORT, engine.TYPED_BOUND_REPORT, engine.SCOPED_BOUND_REPORT},'A10_BOUND_PRODUCER')
+                plan=engine._numeric_plan(signed,v,characterizations,invocation_active=invocation_active)
+                bound={'schema':BOUND_REVIEW,'scope':'RETAINED_SIGNED_DEV_ONLY',
+                       'input_sha256':bound_input[1],'signed':signed,'numeric_plan':plan,'p8':'NO-GO'}
+                bound['sha256']=digest(bound)
+                need(scan(clone,directories=BOUND_DIRS)==bound_doc['files'] and
+                     scan(root,directories=BOUND_DIRS)==bound_doc['files'] and
+                     read_private(bound_path,2*1024*1024)==bound_raw,'A10_BOUND_DRIFT')
             need(scan(clone)==b['files'] and scan(root)==b['files'] and read_private(bundle_path,2*1024*1024)==raw,'A10_QUERY_DRIFT')
             units=[]
             for u in v['services']:
@@ -935,6 +1048,12 @@ def query(root,bundle_path,expected,*,include_analysis=False,prepared=None,inclu
                 report['schema']+='-cycle'
                 report['analytical_cycle']=_review_retained_cycle(v,p,m,history,analysis,sources,
                     report['decision_review'],recovery_action,recovery_contract)
+                if bound is not None:
+                    cycle=report['analytical_cycle']; additions=_bound_cycle_rows(cycle,units,bound)
+                    for row in cycle['services']: row.update(additions[row['service_scenario_id']])
+                    cycle.update(schema=SCHEMA+'-analytical-cycle-4',bound_assessment_sha256=bound['sha256'])
+                    cycle.pop('sha256'); cycle['sha256']=digest(cycle)
+                    report['schema']+='-bound'; report['bound_assessment']=bound
                 need(len(canonical(report)) <= MAX_FILE-256, 'A10_CYCLE_OUTPUT_SIZE')
             report['sha256']=digest(report);return report
     finally: os.umask(old_umask)
@@ -959,30 +1078,101 @@ def render(report):
         lines.append('DECISION='+json.dumps(report['decision_review'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
     if 'hypothesis_review' in report:
         lines.append('HIPOTESIS='+json.dumps(report['hypothesis_review'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
+    if 'bound_assessment' in report: lines.append('EVALUACION_VINCULADA_DEV='+json.dumps(report['bound_assessment'],ensure_ascii=True,sort_keys=True,separators=(',',':')))
     for a in report['attempts']: lines.append('INTENTO='+json.dumps(a,ensure_ascii=True,sort_keys=True,separators=(',',':')))
     lines.extend([f"SOPORTES={report['content_bound_supports']} PARAMETROS={report['content_bound_parameter_pairs']}",'A6=ND RF_CONFIRMADO=ND P8=NO-GO DESPACHO=NO','FRESCURA_FISICA=NO ACREDITADA',f"REPORT_SHA256={report['sha256']}"])
     return '\n'.join(lines)+'\n'
 
+def _tui_cycle(report):
+    """Validate presentation bindings, not a new source or admission route."""
+    from copy import deepcopy
+    report = deepcopy(report)
+    cycle = report['analytical_cycle']
+    history = report['analytical_history']
+    decision = report['decision_review']
+    for doc in (report, cycle, history, decision):
+        need(type(doc) is dict and doc.get('sha256') == digest(
+            {k:v for k,v in doc.items() if k != 'sha256'}), 'A10_TUI_REPORT_PIN')
+    need(cycle['scope'] == 'RETAINED_READ_ONLY_NOT_OPERATIONAL_ACCEPTANCE' and
+         report['scope'] == 'RETAINED_DEV_SNAPSHOT_ONLY' and
+         all(cycle[k] == report[k] for k in MODEL_CONTEXT) and
+         cycle['consumer_sha256'] == report['consumer_sha256'] and
+         cycle['provenance_sha256'] == report['provenance_sha256'] and
+         cycle['receipt_material_sha256'] == report['receipt_material_sha256'] and
+         cycle['history_sha256'] == history['sha256'] and
+         cycle['decision_sha256'] == decision['sha256'], 'A10_TUI_CYCLE_CONTEXT')
+    need(report['operational_dispatch'] is False and report['confirmed_rf'] is None and
+         type(report['physical_observations']) is int and report['physical_observations'] == 0 and
+         report['live_freshness_accredited'] is False and report['p8'] == 'NO-GO' and
+         cycle['a5_new_reservation'] is False and cycle['a9_new_publication'] is False and
+         cycle['technical_truth_accredited'] is False and cycle['operational_dispatch'] is False and
+         cycle['confirmed_rf'] is None and cycle['p8'] == 'NO-GO' and
+         cycle['a4']['selected'] is None and cycle['a4']['eligible_count'] == 0 and
+         cycle['recovery_action'] == report['recovery_action'] and
+         cycle['pending_attempts'] == report['pending_attempts'] and
+         cycle['unpublished_candidate'] == report['unpublished_candidate'], 'A10_TUI_BOUNDARY')
+    units = {u['service_scenario_id']:u for u in report['services']}
+    rows = {u['service_scenario_id']:u for u in cycle['services']}
+    need(len(units) == len(report['services']) == len(rows) == len(cycle['services']) and
+         set(units) == set(rows), 'A10_TUI_SERVICE_SCOPE')
+    for sid,u in units.items():
+        row = rows[sid]
+        need(row['a2_characterization_sha256'] == u['role_pins']['characterization'] and
+             row['a3_dispatch_allowed'] is False and u['dispatch_allowed'] is False and
+             row['a5_incorporated_case_executions'] == u['incorporated_case_executions'] and
+             row['a7_rf_candidate'] is None and row['a7_confirmed_rf'] is None and
+             row['a8_closure_sha256'] == u['closure']['sha256'] and
+             u['confirmed_rf'] is None, 'A10_TUI_SERVICE_BINDING')
+    if 'bound_assessment' in report:
+        bound=report['bound_assessment']
+        need(cycle['schema']==SCHEMA+'-analytical-cycle-4' and cycle['bound_assessment_sha256']==bound['sha256'],
+             'A10_TUI_BOUND_PIN')
+        additions=_bound_cycle_rows(cycle,report['services'],bound)
+        need(all(all(rows[sid][key]==value for key,value in extra.items()) for sid,extra in additions.items()),
+             'A10_TUI_BOUND_ROWS')
+    else:
+        need(cycle['schema']==SCHEMA+'-analytical-cycle-3' and 'bound_assessment_sha256' not in cycle,'A10_TUI_BOUND_SCHEMA')
+    return report, rows
+
+
 def run_tui(report):
     """Line-oriented consultation of the already verified retained snapshot."""
+    cycle_rows = None
+    if 'analytical_cycle' in report:
+        report, cycle_rows = _tui_cycle(report)
     print('ARDREC / A10 / TUI NATIVA DEV RETENIDA')
     print(f"GENERACION={report['generation']} HEAD={report['head_sha256']} P8=NO-GO")
+    if cycle_rows is not None:
+        print('MODO=CICLO_RETENIDO_SOLO_LECTURA A6=ND RF_CONFIRMADO=ND DESPACHO=NO')
+        print('REPORT_SHA256='+report['sha256'])
     while True:
-        print('Servicios: '+', '.join(f"{i+1}={u['service_scenario_id']}" for i,u in enumerate(report['services']))+' | a=intentos | r=resumen'+(' | p=preparacion' if 'preparation' in report else '')+(' | d=decision' if 'decision_review' in report else '')+(' | h=hipotesis' if 'hypothesis_review' in report else '')+' | q=salir',flush=True)
+        menu = (' | c=ciclo | g=historial | k=conciliacion' if cycle_rows is not None else '')
+        if 'bound_assessment' in report: menu+=' | b=evaluacion DEV vinculada'
+        print('Servicios: '+', '.join(f"{i+1}={u['service_scenario_id']}" for i,u in enumerate(report['services']))+' | a=intentos | r=resumen'+(' | p=preparacion' if 'preparation' in report else '')+(' | d=decision' if 'decision_review' in report else '')+(' | h=hipotesis' if 'hypothesis_review' in report else '')+menu+' | q=salir',flush=True)
         try: key=input('A10> ').strip()
         except EOFError: return
         if key=='q': return
         if key=='r': print(render(report),end='');continue
-        if key=='p' and 'preparation' in report: rows=report['preparation']['rows']
+        if key=='c' and cycle_rows is not None:
+            cycle = report['analytical_cycle']
+            rows = [{'a4':cycle['a4'],'recovery_action':cycle['recovery_action'],
+                     'sha256':cycle['sha256'],'p8':cycle['p8'],'confirmed_rf':None,
+                     'operational_dispatch':False}, *cycle['services']]
+        elif key=='g' and cycle_rows is not None: rows=[report['analytical_history']]
+        elif key=='k' and cycle_rows is not None: rows=[report['analytical_cycle']['a5_recovery']]
+        elif key=='b' and 'bound_assessment' in report: rows=[report['bound_assessment']]
+        elif key=='p' and 'preparation' in report: rows=report['preparation']['rows']
         elif key=='d' and 'decision_review' in report: rows=report['decision_review']['rows']
         elif key=='h' and 'hypothesis_review' in report: rows=report['hypothesis_review']['services']
         elif key=='a': rows=report['attempts']
-        elif key.isascii() and key.isdigit() and len(key)<=4 and 1<=int(key)<=len(report['services']): rows=[report['services'][int(key)-1]]
+        elif key.isascii() and key.isdigit() and len(key)<=4 and 1<=int(key)<=len(report['services']):
+            unit = report['services'][int(key)-1]
+            rows = [unit] if cycle_rows is None else [unit, cycle_rows[unit['service_scenario_id']]]
         else: print('CONSULTA_NO_RECONOCIDA');continue
         for row in rows: print(json.dumps(row,ensure_ascii=True,sort_keys=True,separators=(',',':')))
 
 
-def export_query(root,bundle_path,expected,destination,*,prepared=None,include_decision=False,model_input=None,include_history=False,include_cycle=False):
+def export_query(root,bundle_path,expected,destination,*,prepared=None,include_decision=False,model_input=None,include_history=False,include_cycle=False,bound_input=None):
     """Persist the verified analysis in a separate private file, never overwrite.
 
     An interrupted/failed export preserves pending material; never retry in place.
@@ -996,7 +1186,7 @@ def export_query(root,bundle_path,expected,destination,*,prepared=None,include_d
          and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json',destination.name) is not None,
          'A10_EXPORT_PATH')
     need(not destination.exists() and not destination.is_symlink(),'A10_EXPORT_EXISTS')
-    report=query(root,bundle_path,expected,include_analysis=True,prepared=prepared,include_decision=include_decision,model_input=model_input,include_history=include_history,include_cycle=include_cycle)
+    report=query(root,bundle_path,expected,include_analysis=True,prepared=prepared,include_decision=include_decision,model_input=model_input,include_history=include_history,include_cycle=include_cycle,bound_input=bound_input)
     raw=canonical(report)
     need(0<len(raw)<=MAX_FILE,'A10_EXPORT_SIZE')
     # Stage complete bytes on the same filesystem, before exposing the final name.
@@ -1027,9 +1217,22 @@ def export_query(root,bundle_path,expected,destination,*,prepared=None,include_d
     return report
 
 
-def archive_model_batch(root, bundle_path, expected, model_input, destination, *, expected_commit=None):
-    """Explicit model archive operation; ordinary query remains read-only."""
+def archive_model_batch(root, bundle_path, expected, model_input, destination, *, expected_commit=None,
+                        planned_commit=None, plan_only=False):
+    """Plan, commit or recover a retained mathematical batch; never native HEAD.
+
+    A plan supplies an externally recordable commit pin before any archive write.
+    A pinned installation rejects source drift before creating the archive.
+    """
     from ardrec.coordination import integrated_analytical_cycle as cycle
+    need(type(plan_only) is bool and not (plan_only and
+         (expected_commit is not None or planned_commit is not None))
+         and not (expected_commit is not None and planned_commit is not None),
+         'A10_MODEL_TRANSACTION_MODE')
+    if planned_commit is not None:
+        pin(planned_commit)
+    if expected_commit is not None:
+        pin(expected_commit)
     root = private_dir(root)
     destination = Path(destination)
     parent = private_dir(destination.parent)
@@ -1054,22 +1257,127 @@ def archive_model_batch(root, bundle_path, expected, model_input, destination, *
         need(scan(root) == bundle['files'] and read_private(bundle_path, 2*1024*1024) == raw
              and digest(model_input[0]) == model_input[1], 'A10_MODEL_BATCH_SOURCE_DRIFT')
     verify_sources()
+    _, body, commit = cycle.plan_model_batch(context, inputs)
+    verify_sources()
+    need(body['operational_publication'] is False and body['confirmed_rf'] is None
+         and body['published_generation'] is None and body['physical_attempts'] == 0
+         and body['p8'] == 'NO-GO', 'A10_MODEL_TRANSACTION_BOUNDARY')
+    if plan_only:
+        return {'schema':'ardrec-a10-model-transaction-plan-1',
+                'expected_commit_sha256':commit, 'commit_body':body,
+                'archive_written':False, 'operational_publication':False,
+                'confirmed_rf':None, 'p8':'NO-GO'}
+    selected_pin = expected_commit if expected_commit is not None else planned_commit
+    if selected_pin is not None:
+        need(commit == selected_pin, 'A10_MODEL_TRANSACTION_PIN')
     if expected_commit is None:
-        result = cycle.persist_model_batch(destination, context, inputs, before_commit=verify_sources)
+        result = cycle.persist_model_batch(destination, context, inputs, before_commit=verify_sources,
+                                           expected_commit=commit)
     else:
-        result = cycle.recover_model_batch(destination, context, inputs, pin(expected_commit))
+        result = cycle.recover_model_batch(destination, context, inputs, expected_commit)
+    need(result == {**body, 'sha256':commit}, 'A10_MODEL_TRANSACTION_READBACK')
     verify_sources()
     return result
 
 
-def advance_retained_recovery(root, bundle_path, expected, destination, *, expected_checkpoint):
+def _read_reviewed_result_input(root, bundle_path, expected, checkpoint, spec, *, preparation=False):
+    """Pinned path-free input for a staged preparation or resolved native receipt."""
+    need(type(preparation) is bool, 'A10_PREPARATION_OPTION')
+    kind = 'preparation' if preparation else 'result'
+    scope = 'RETAINED_STRUCTURAL_PREPARATION_ONLY' if preparation else 'RETAINED_STRUCTURAL_RESULT_ONLY'
+    need(type(spec) is tuple and len(spec)==2, 'A10_RESULT_ARGUMENTS')
+    path, expected_pin = Path(spec[0]), pin(spec[1])
+    need(path.is_absolute() and path.parent==root and path!=bundle_path
+         and path.name.endswith('.json'), 'A10_RESULT_INPUT_PATH')
+    raw=read_private(path,2*1024*1024)
+    need(hashlib.sha256(raw).hexdigest()==expected_pin, 'A10_RESULT_INPUT_PIN')
+    doc=parse(raw)
+    need(type(doc) is dict and set(doc)=={'schema','scope','bundle_sha256','checkpoint_sha256','arguments'}
+         and doc['schema']==SCHEMA+'-reviewed-'+kind+'-input-1'
+         and doc['scope']==scope
+         and canonical(doc)==raw, 'A10_RESULT_INPUT_SCHEMA')
+    need(doc['bundle_sha256']==expected and doc['checkpoint_sha256']==checkpoint['sha256'],
+         'A10_RESULT_INPUT_CONTEXT')
+    if preparation:
+        need(checkpoint['structural_action']=='PUBLISH_CANDIDATE'
+             and checkpoint['next_action']=='PUBLISH_CANDIDATE'
+             and checkpoint['attempt_id'] is None
+             and checkpoint['open_query_sha256'] is None
+             and checkpoint['full_result_sha256'] is None
+             and checkpoint['new_execution_authorized'] is False, 'A10_PREPARATION_NOT_READY')
+    else:
+        need(checkpoint['structural_action']=='INCORPORATE_RESULT'
+             and checkpoint['next_action']=='READY_FOR_VALIDATION'
+             and checkpoint['open_query_sha256'] is None
+             and checkpoint['new_execution_authorized'] is False, 'A10_RESULT_NOT_READY')
+    args=doc['arguments']
+    fields={'lifecycle_kwargs','expected_lifecycle_sha256',
+            'expected_report_sha256','expected_candidate_sha256','reference'}
+    if not preparation:
+        fields.update({'expected_request_sha256','expected_terminal_report_sha256','expected_result_sha256'})
+    need(type(args) is dict and set(args)==fields, 'A10_RESULT_ARGUMENT_FIELDS')
+    for key in args:
+        if key.startswith('expected_') and key!='expected_result_sha256': pin(args[key])
+    if not preparation:
+        if args['expected_result_sha256'] is not None: pin(args['expected_result_sha256'])
+        need(args['expected_result_sha256']==checkpoint['full_result_sha256'], 'A10_RESULT_FULL_PIN')
+    need(type(args['reference']) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',args['reference'])
+         is not None,'A10_RESULT_REFERENCE')
+    return doc,raw,path
+
+
+def _reviewed_result_arguments(doc, native, destination):
+    """No caller-provided paths or native identity. Reuse the existing A6 replay."""
+    from copy import deepcopy
+    args=deepcopy(doc['arguments']); life=args['lifecycle_kwargs']
+    fields={'policy','expected_policy_sha256','expected_chain_sha256','chain_kwargs'}
+    need(type(life) is dict and set(life) in (fields,fields|{'read_sufficiency_kwargs'}),
+         'A10_RESULT_LIFECYCLE_FIELDS')
+    chain=life['chain_kwargs']
+    need(type(chain) is dict and set(chain)=={'references','expected_reference_sha256','family_kwargs'},
+         'A10_RESULT_CHAIN_FIELDS')
+    family=chain['family_kwargs']
+    need(type(family) is dict and set(family)=={'plan','expected_plan_sha256','support_kwargs'},
+         'A10_RESULT_FAMILY_FIELDS')
+    support=family['support_kwargs']
+    need(type(support) is dict and set(support)=={'manifest','expected_manifest_sha256'},
+         'A10_RESULT_PATH_OVERRIDE')
+    support.update(provenance_kwargs=deepcopy(native),support_root=destination/DIRS[2])
+    read=life.get('read_sufficiency_kwargs')
+    if read is not None:
+        need(type(read) is dict and set(read)=={'plan','expected_plan_sha256','receipt_kwargs'}
+             and read['receipt_kwargs']=={}, 'A10_RESULT_PATH_OVERRIDE')
+        read['receipt_kwargs']=dict(provenance_kwargs=deepcopy(native),support_root=destination/DIRS[2],
+                                   parameter_root=destination/DIRS[3])
+    return args
+
+
+def _install_bundle_marker(pending, final):
+    """One exclusive rename in the same directory; no two-link crash state."""
+    from ardrec.persistence._atomic_install import rename_noreplace
+    need(pending.parent==final.parent, 'A10_RECOVERY_MARKER_SCOPE')
+    fd=os.open(pending.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    try:
+        rename_noreplace(fd,pending.name,final.name)
+        os.fsync(fd)
+    finally: os.close(fd)
+
+
+def advance_retained_recovery(root, bundle_path, expected, destination, *, expected_checkpoint,
+                              reviewed_input=None, reviewed_preparation_input=None):
     """Explicit local A10 successor; original retained bundle stays read-only.
 
-    Only the existing exhausted-budget writer may mutate the private copy.
+    Only the existing exhausted-budget, reviewed-preparation or reviewed-result
+    native writer may mutate the private copy. No dispatch or numeric publication.
     A final bundle is exposed after complete independent successor replay.
     Interrupted destinations are retained for inspection, never overwritten.
     """
-    from ardrec.coordination.native_risk_integration import advance_native_recovery
+    from ardrec.coordination import native_risk_integration as risk
+    need(reviewed_input is None or reviewed_preparation_input is None, 'A10_REVIEWED_MODE_CONFLICT')
+    preparation=reviewed_preparation_input is not None
+    if preparation:
+        reviewed_input=reviewed_preparation_input
+    review_input_name='reviewed-preparation-input.json' if preparation else 'reviewed-result-input.json'
     root = private_dir(root)
     bundle_path = Path(bundle_path)
     destination = Path(destination)
@@ -1086,12 +1394,39 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
     previous = query(root, bundle_path, expected, include_cycle=True)
     checkpoint = previous['analytical_cycle']['a5_recovery']['reconciliation']
     need(checkpoint['sha256'] == expected_checkpoint, 'A10_RECOVERY_CHECKPOINT_PIN')
-    need(checkpoint['next_action'] == 'BUDGET_EXHAUSTED', 'A10_RECOVERY_NOT_EXHAUSTED')
     bundle = parse(raw)
     sources = rebuild(bundle['sources']); cat = sources['catalog']; pins = bundle['pins']
+    doc, review_raw, review_path = None, None, None
+    args = None
+    if reviewed_input is None:
+        need(checkpoint['next_action'] == 'BUDGET_EXHAUSTED', 'A10_RECOVERY_NOT_EXHAUSTED')
+    else:
+        doc, review_raw, review_path = _read_reviewed_result_input(root,bundle_path,expected,checkpoint,
+                                                                   reviewed_input,preparation=preparation)
+        if preparation:
+            units=previous['services']
+            need(not previous['pending_attempts'] and not previous['attempts'] and
+                 previous['unpublished_candidate'] and
+                 any(u['confirmed_phase']=='PREPARADO' and u['candidate_phase']=='PENDIENTE' for u in units) and
+                 all(u['candidate_phase']==u['confirmed_phase'] or
+                     (u['confirmed_phase']=='PREPARADO' and u['candidate_phase']=='PENDIENTE') for u in units),
+                 'A10_PREPARATION_TRANSITION')
+        else:
+            row=previous['analytical_cycle']['a5_recovery']['pending_attempt']
+            need(type(row) is dict and row['attempt_id']==checkpoint['attempt_id']
+                 and row['technical_resolved'] is True
+                 and row['request_sha256']==doc['arguments']['expected_request_sha256']
+                 and row['report_sha256']==doc['arguments']['expected_terminal_report_sha256'], 'A10_RESULT_RECEIPT_PINS')
+        native=dict(catalog=cat,expected_catalog_sha256=sources['expected_catalog_sha256'],
+            expected_head=pins['head_sha256'],archive_path=destination/'native-archive',
+            expected_snapshot=pins['snapshot_sha256'],semantic_sources=sources,
+            expected_semantic_source_sha256=pins['source_sha256'])
+        args=_reviewed_result_arguments(doc,native,destination)
     def unchanged():
         need(scan(root) == bundle['files'] and read_private(bundle_path, 2*1024*1024) == raw,
              'A10_RECOVERY_SOURCE_DRIFT')
+        if review_path is not None:
+            need(read_private(review_path,2*1024*1024)==review_raw,'A10_RESULT_INPUT_DRIFT')
     def sync_dir(path):
         fd = os.open(path, os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
         try: os.fsync(fd)
@@ -1110,14 +1445,53 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
              'A10_RECOVERY_COPY_INVENTORY')
         unchanged()
         store_path = destination/'native-store'; archive_path = destination/'native-archive'
+        expected_open_head=pins['head_sha256']
+        if args is not None:
+            # Rebuild A6 from the same exact copy; an asserted report is never accepted.
+            review=risk.build(store_path,lifecycle_kwargs=args['lifecycle_kwargs'],
+                             expected_lifecycle_sha256=args['expected_lifecycle_sha256'])
+            need(review['sha256']==args['expected_report_sha256']
+                 and all(review[k]==previous[k] for k in MODEL_CONTEXT), 'A10_RESULT_REVIEW_PIN')
+            unchanged()
+            publisher=risk.publish_reviewed_preparation if preparation else risk.publish_reviewed_result
+            action=publisher(store_path,report=review,**args)
+            need(action['previous_head_sha256']==pins['head_sha256']
+                 and action['snapshot_sha256']==args['expected_candidate_sha256']
+                 and action['source_sha256']==pins['source_sha256']
+                 and action['confirmed_rf'] is None and action['technical_truth_accredited'] is False
+                 and action['operational_dispatch'] is False and action['p8']=='NO-GO', 'A10_RESULT_PUBLICATION_SCOPE')
+            expected_open_head=action['head_sha256']
         with AnalyticalArchive(archive_path) as archive:
             with DurableStore.open(store_path, record_id=cat['record_id'],
-                  configuration_sha256=cat['configuration_sha256'], expected_head=pins['head_sha256'],
+                  configuration_sha256=cat['configuration_sha256'], expected_head=expected_open_head,
                   analytical_archive=archive, semantic_sources=sources,
                   expected_semantic_source_sha256=pins['source_sha256']) as store:
-                action = advance_native_recovery(store, expected_checkpoint_sha256=expected_checkpoint,
-                    expected_head=pins['head_sha256'], expected_snapshot=pins['snapshot_sha256'],
-                    expected_source=pins['source_sha256'], expected_consumer_sha256=pins['consumer_sha256'])
+                if args is None:
+                    action = risk.advance_native_recovery(store, expected_checkpoint_sha256=expected_checkpoint,
+                        expected_head=pins['head_sha256'], expected_snapshot=pins['snapshot_sha256'],
+                        expected_source=pins['source_sha256'], expected_consumer_sha256=pins['consumer_sha256'])
+                elif preparation:
+                    proof=store.recover_structural_publication(
+                        expected_generation=previous['generation'],reference=args['reference'],
+                        event='A9R-'+args['expected_report_sha256'],
+                        expected_previous_head=pins['head_sha256'],snapshot_sha256=args['expected_candidate_sha256'],
+                        expected_source=pins['source_sha256'])
+                    need(all(proof[k]==action[k] for k in ('generation','head_sha256','snapshot_sha256',
+                            'event','reference','previous_head_sha256','source_sha256')) and
+                         proof['confirmed_rf'] is None and proof['technical_truth_accredited'] is False and
+                         proof['operational_dispatch'] is False and proof['p8']=='NO-GO' and
+                         store.temporal_status=='PASS' and not store.state.attempts and
+                         store.state.incorporated_execution_count==0, 'A10_PREPARATION_RECOVERY_PROOF')
+                else:
+                    proof=risk.recover_reviewed_result_publication(store,
+                        expected_generation=previous['generation'],reference=args['reference'],
+                        expected_previous_head=pins['head_sha256'],expected_snapshot=args['expected_candidate_sha256'],
+                        expected_source=pins['source_sha256'],expected_review_sha256=args['expected_report_sha256'],
+                        expected_request_sha256=args['expected_request_sha256'],
+                        expected_terminal_report_sha256=args['expected_terminal_report_sha256'],
+                        expected_result_sha256=args['expected_result_sha256'])
+                    need(proof['attempt_id']==action['attempt_id'] and
+                         proof['start_count_increment']==action['start_count_increment'], 'A10_RESULT_RECOVERY_PROOF')
                 successor_pins = dict(head_sha256=store.head_sha256,
                     snapshot_sha256=store.analytical_snapshot_sha256, source_sha256=store.analytical_source_sha256)
                 successor = consumers.consume(store, expected_head=successor_pins['head_sha256'],
@@ -1132,8 +1506,16 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
         successor_pins.update(consumer_sha256=successor['sha256'],
             provenance_sha256=pr['sha256'], receipt_material_sha256=material['sha256'])
         inventory = scan(destination)
-        immutable = lambda files: {k:v for k,v in files.items() if not k.startswith('native-store/')}
-        need(immutable(inventory) == immutable(bundle['files']), 'A10_RECOVERY_MATERIAL_DRIFT')
+        if args is None:
+            immutable = lambda files: {k:v for k,v in files.items() if not k.startswith('native-store/')}
+            need(immutable(inventory) == immutable(bundle['files']), 'A10_RECOVERY_MATERIAL_DRIFT')
+        else:
+            # A9 may add immutable native objects, never replace/remove old ones.
+            need(all(inventory.get(k)==v for k,v in bundle['files'].items()
+                     if k!='native-store/HEAD'),
+                 'A10_RESULT_ANCESTRY_DRIFT')
+            need(all(k in bundle['files'] or k.startswith(('native-store/','native-archive/')) for k in inventory),
+                 'A10_RESULT_MATERIAL_DRIFT')
         new_raw = canonical({**bundle, 'pins':successor_pins, 'files':inventory})
         need(len(new_raw) <= 2*1024*1024, 'A10_RECOVERY_BUNDLE_SIZE')
         new_pin = hashlib.sha256(new_raw).hexdigest()
@@ -1141,16 +1523,43 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
         write_new(pending, new_raw)
         reproduced = query(destination, pending, new_pin, include_cycle=True)
         recovered = reproduced['analytical_cycle']['a5_recovery']['reconciliation']
-        need(recovered == action['checkpoint'] and recovered['next_action'] == 'INVOCATION_ENDED'
-             and reproduced['generation'] == previous['generation']
-             and reproduced['snapshot_sha256'] == previous['snapshot_sha256']
-             and reproduced['source_sha256'] == previous['source_sha256']
-             and reproduced['pending_attempts'] == previous['pending_attempts']
-             and reproduced['head_sha256'] != previous['head_sha256'], 'A10_RECOVERY_SUCCESSOR')
+        if args is None:
+            need(recovered == action['checkpoint'] and recovered['next_action'] == 'INVOCATION_ENDED'
+                 and reproduced['generation'] == previous['generation']
+                 and reproduced['snapshot_sha256'] == previous['snapshot_sha256']
+                 and reproduced['source_sha256'] == previous['source_sha256']
+                 and reproduced['pending_attempts'] == previous['pending_attempts']
+                 and reproduced['head_sha256'] != previous['head_sha256'], 'A10_RECOVERY_SUCCESSOR')
+        else:
+            need(recovered['next_action']=='NONE' and reproduced['generation']==previous['generation']+1
+                 and reproduced['generation']==action['generation'] and reproduced['head_sha256']==action['head_sha256']
+                 and reproduced['snapshot_sha256']==action['snapshot_sha256']
+                 and reproduced['source_sha256']==previous['source_sha256'] and not reproduced['pending_attempts']
+                 and reproduced['a6']=='ND' and reproduced['confirmed_rf'] is None
+                 and reproduced['operational_dispatch'] is False, 'A10_RESULT_SUCCESSOR')
+            before_units={u['service_scenario_id']:u for u in previous['services']}
+            after_units={u['service_scenario_id']:u for u in reproduced['services']}
+            need(set(before_units)==set(after_units) and all(
+                 after_units[sid]['incorporated_case_executions']==u['incorporated_case_executions']+
+                 (action['start_count_increment'] if not preparation and sid==action['service_scenario_id'] else 0)
+                 and after_units[sid]['declared_r0']==u['declared_r0']
+                 and after_units[sid]['declared_criticality']==u['declared_criticality']
+                 for sid,u in before_units.items()), 'A10_RESULT_COUNTERS_OR_FROZEN')
+            if preparation:
+                need(not reproduced['attempts'] and not reproduced['unpublished_candidate'] and
+                     all(after_units[sid]['confirmed_phase']==u['candidate_phase'] and
+                         after_units[sid]['candidate_phase']==u['candidate_phase'] and
+                         after_units[sid]['incorporated_receipt_count']==u['incorporated_receipt_count']
+                         for sid,u in before_units.items()), 'A10_PREPARATION_SUCCESSOR')
         receipt = {'schema':SCHEMA+'-recovery-successor-1', 'input_sha256':expected,
             'input_report_sha256':previous['sha256'], 'bundle_sha256':new_pin,
             'successor_report_sha256':reproduced['sha256'], 'action':action,
             'source_preserved':True, 'operational_dispatch':False, 'confirmed_rf':None, 'p8':'NO-GO'}
+        if args is not None:
+            kind='preparation' if preparation else 'result'
+            receipt.update(schema=SCHEMA+'-reviewed-'+kind+'-successor-1',
+                reviewed_input_sha256=reviewed_input[1],publication_recovery=proof)
+            write_new(destination/review_input_name,review_raw)
         receipt['sha256'] = digest(receipt)
         receipt_path = destination/'recovery-receipt.json'
         receipt_raw = canonical(receipt)
@@ -1164,9 +1573,11 @@ def advance_retained_recovery(root, bundle_path, expected, destination, *, expec
         unchanged()
         need(scan(destination) == inventory and read_private(pending, 2*1024*1024) == new_raw
              and read_private(receipt_path) == receipt_raw, 'A10_RECOVERY_OUTPUT_DRIFT')
+        if args is not None:
+            need(read_private(destination/review_input_name,2*1024*1024)==review_raw,
+                 'A10_RESULT_RETAINED_INPUT_DRIFT')
         final = destination/'bundle.json'
-        os.link(pending, final, follow_symlinks=False)
-        pending.unlink()
+        _install_bundle_marker(pending, final)
         sync_dir(destination); sync_dir(parent)
         need(read_private(final, 2*1024*1024) == new_raw and read_private(receipt_path) == receipt_raw,
              'A10_RECOVERY_FINAL_READBACK')
@@ -1182,16 +1593,21 @@ def main(argv=None):
     mode=ap.add_mutually_exclusive_group(required=True);mode.add_argument('--json',action='store_true');mode.add_argument('--texto',action='store_true');mode.add_argument('--tui',action='store_true')
     mode.add_argument('--exportar',type=Path,help='archivo JSON nuevo en directorio privado separado')
     mode.add_argument('--preparacion',action='store_true',help='preparacion documental, sin reserva ni despacho')
+    mode.add_argument('--planificar-modelo',type=Path,help='calcular huella de commit MODELO sin escribir el archivo')
     mode.add_argument('--archivar-modelo',type=Path,help='commit atomico de trayectorias hipoteticas; no HEAD operativo')
     mode.add_argument('--recuperar-modelo',type=Path,help='recuperacion por huella externa de commit matematico')
     mode.add_argument('--avanzar-recuperacion',type=Path,help='detencion DEV por presupuesto agotado en copia sucesora privada; no despacho')
     ap.add_argument('--checkpoint-sha256')
     ap.add_argument('--recibo-modelo-sha256')
+    ap.add_argument('--commit-previsto-sha256',help='huella externa prevista antes de archivar MODELO')
     ap.add_argument('--analisis',action='store_true',help='envolvente matematica condicional, nunca Rf confirmado')
     ap.add_argument('--historial',action='store_true',help='historia analitica desde generaciones inmutables; sin despacho')
     ap.add_argument('--ciclo-analitico',action='store_true',help='replay integrado de solo lectura, incluidos bloqueos recuperables; no despacho')
     ap.add_argument('--decision',action='store_true',help='abstencion A3-A5 retenida, sin reserva ni despacho')
     ap.add_argument('--hipotesis',type=Path);ap.add_argument('--hipotesis-sha256')
+    ap.add_argument('--evaluacion-vinculada',type=Path);ap.add_argument('--evaluacion-vinculada-sha256')
+    ap.add_argument('--incorporacion-revisada',type=Path);ap.add_argument('--incorporacion-revisada-sha256')
+    ap.add_argument('--preparacion-revisada',type=Path);ap.add_argument('--preparacion-revisada-sha256')
     a=ap.parse_args(argv)
     try:
         args=(a.plan,a.plan_pin,a.stored,a.stored_pin)
@@ -1199,34 +1615,49 @@ def main(argv=None):
         prepared=read_plan_context(*args) if args[0] is not None else None
         need((a.hipotesis is None)==(a.hipotesis_sha256 is None),'A10_HYPOTHESIS_ARGUMENTS')
         model_input=read_hypotheses(a.hipotesis,a.hipotesis_sha256) if a.hipotesis is not None else None
-        need(not a.ciclo_analitico or not (a.preparacion or a.tui), 'A10_CYCLE_MODE')
+        need((a.evaluacion_vinculada is None)==(a.evaluacion_vinculada_sha256 is None),'A10_BOUND_ARGUMENTS')
+        bound_input=None if a.evaluacion_vinculada is None else (a.evaluacion_vinculada,a.evaluacion_vinculada_sha256)
+        need(bound_input is None or (a.ciclo_analitico and prepared is None and model_input is None and
+             (a.json or a.texto or a.tui or a.exportar is not None)), 'A10_BOUND_MODE')
+        need(not a.ciclo_analitico or not a.preparacion, 'A10_CYCLE_MODE')
+        need(a.commit_previsto_sha256 is None or a.archivar_modelo is not None,'A10_MODEL_PLANNED_PIN_ARGUMENT')
         need((a.recibo_modelo_sha256 is not None) == (a.recuperar_modelo is not None), 'A10_MODEL_BATCH_PIN_ARGUMENT')
         need((a.checkpoint_sha256 is not None) == (a.avanzar_recuperacion is not None), 'A10_RECOVERY_PIN_ARGUMENT')
+        need((a.incorporacion_revisada is None)==(a.incorporacion_revisada_sha256 is None), 'A10_RESULT_ARGUMENTS')
+        reviewed_input=None if a.incorporacion_revisada is None else (a.incorporacion_revisada,a.incorporacion_revisada_sha256)
+        need(reviewed_input is None or a.avanzar_recuperacion is not None,'A10_RESULT_MODE')
+        need((a.preparacion_revisada is None)==(a.preparacion_revisada_sha256 is None),'A10_PREPARATION_ARGUMENTS')
+        reviewed_preparation_input=None if a.preparacion_revisada is None else (a.preparacion_revisada,a.preparacion_revisada_sha256)
+        need(reviewed_preparation_input is None or a.avanzar_recuperacion is not None,'A10_PREPARATION_MODE')
+        need(reviewed_input is None or reviewed_preparation_input is None,'A10_REVIEWED_MODE_CONFLICT')
         if a.avanzar_recuperacion is not None:
             need(prepared is None and model_input is None and not (a.decision or a.historial or a.analisis or a.ciclo_analitico)
                  and all(x is not None for x in (a.root,a.bundle,a.sha256)), 'A10_RECOVERY_MODE')
             receipt = advance_retained_recovery(a.root,a.bundle,a.sha256,a.avanzar_recuperacion,
-                                                expected_checkpoint=a.checkpoint_sha256)
+                                                expected_checkpoint=a.checkpoint_sha256,reviewed_input=reviewed_input,
+                                                reviewed_preparation_input=reviewed_preparation_input)
             print(canonical(receipt).decode('ascii'));return 0
         if a.preparacion:
             need(prepared is not None and all(x is None for x in (a.root,a.bundle,a.sha256)) and not a.analisis and not a.decision and not a.historial and model_input is None,'A10_PREPARATION_ARGUMENTS')
             print(canonical(preparation(prepared)).decode('utf-8'));return 0
         need(all(x is not None for x in (a.root,a.bundle,a.sha256)),'A10_QUERY_ARGUMENTS')
-        archive_mode = a.archivar_modelo is not None or a.recuperar_modelo is not None
+        archive_mode = any(x is not None for x in (a.planificar_modelo,a.archivar_modelo,a.recuperar_modelo))
         if archive_mode:
             need(prepared is None and not (a.decision or a.historial or a.analisis or a.ciclo_analitico), 'A10_MODEL_BATCH_MODE')
             if a.hipotesis is not None:
-                destination = (a.archivar_modelo or a.recuperar_modelo).resolve()
+                destination = (a.planificar_modelo or a.archivar_modelo or a.recuperar_modelo).resolve()
                 need(not a.hipotesis.resolve().is_relative_to(destination), 'A10_MODEL_ARCHIVE_PATH')
             receipt = archive_model_batch(a.root,a.bundle,a.sha256,model_input,
-                a.archivar_modelo or a.recuperar_modelo, expected_commit=a.recibo_modelo_sha256)
+                a.planificar_modelo or a.archivar_modelo or a.recuperar_modelo,
+                expected_commit=a.recibo_modelo_sha256, planned_commit=a.commit_previsto_sha256,
+                plan_only=a.planificar_modelo is not None)
             print(canonical(receipt).decode('ascii'));return 0
         if a.exportar is not None:
-            r=export_query(a.root,a.bundle,a.sha256,a.exportar,prepared=prepared,include_decision=a.decision,model_input=model_input,include_history=a.historial,include_cycle=a.ciclo_analitico)
+            r=export_query(a.root,a.bundle,a.sha256,a.exportar,prepared=prepared,include_decision=a.decision,model_input=model_input,include_history=a.historial,include_cycle=a.ciclo_analitico,bound_input=bound_input)
             print('A10_EXPORT_SHA256='+hashlib.sha256(canonical(r)).hexdigest())
             print('A10_EXPORT_REPORT_SHA256='+r['sha256'])
             return 0
-        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis,prepared=prepared,include_decision=a.decision,model_input=model_input,include_history=a.historial,include_cycle=a.ciclo_analitico)
+        r=query(a.root,a.bundle,a.sha256,include_analysis=a.analisis,prepared=prepared,include_decision=a.decision,model_input=model_input,include_history=a.historial,include_cycle=a.ciclo_analitico,bound_input=bound_input)
         if a.json: sys.stdout.buffer.write(canonical(r)+b'\n')
         elif a.tui: run_tui(r)
         else: sys.stdout.write(render(r))

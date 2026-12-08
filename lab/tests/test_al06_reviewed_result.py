@@ -18,9 +18,17 @@ from hashlib import sha256
 
 
 class ReviewedResultTests(unittest.TestCase):
-    def prepare(self, mode='reconciled'):
-        f=fixtures.AL06SemanticPublicationTests();f.setUp();self.addCleanup(f.doCleanups)
-        s=f.prepared(); reserve(s)
+    def prepare(self, mode='reconciled', *, fixture=None, prepared_store=None):
+        if fixture is None:
+            if prepared_store is not None:
+                raise ValueError('fixture and prepared store must be paired')
+            f=fixtures.AL06SemanticPublicationTests();f.setUp();self.addCleanup(f.doCleanups)
+            s=f.prepared()
+        else:
+            if prepared_store is None:
+                raise ValueError('fixture and prepared store must be paired')
+            f=fixture; s=prepared_store
+        reserve(s)
         if mode == 'no_start':
             outcome(s,no_start=True)
         elif mode == 'reconciled':

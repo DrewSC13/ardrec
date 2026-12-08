@@ -21,6 +21,7 @@ from .codec import (
     parse, require, unpack,
 )
 
+from ._atomic_install import rename_noreplace
 from .generation_custody import SimulatedCustody
 
 FORMAT = "ardrec-store-1"
@@ -355,8 +356,7 @@ class DurableStore:
         if creating:
             require(marker is None and self._custody.inspect(None) == "SIMULATED_MATCH", "custody_genesis_invalid")
             temp = self._temp(self._root, binding, "custody_marker")
-            os.link(temp, "CUSTODY", src_dir_fd=self._root, dst_dir_fd=self._root, follow_symlinks=False)
-            os.unlink(temp, dir_fd=self._root)
+            rename_noreplace(self._root, temp, "CUSTODY")
             os.fsync(self._root)
         else:
             require(marker == binding, "custody_binding_mismatch")
@@ -472,10 +472,10 @@ class DurableStore:
         name = sha + ".json"
         temp = self._temp(folder, raw, folder_name)
         try:
-            os.link(temp, name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+            rename_noreplace(folder, temp, name)
         except FileExistsError:
             require(self._read(folder, name) == raw, "object_collision")
-        os.unlink(temp, dir_fd=folder)
+            os.unlink(temp, dir_fd=folder)
         self._fault(folder_name + ":installed")
         os.fsync(folder)
         self._fault(folder_name + ":durable")
@@ -875,6 +875,50 @@ class DurableStore:
     def reconciliation_history(self):
         self._check()
         return tuple(deepcopy(entry) for entry in self._queries.values())
+
+    def reconciliation_receipt(self, expected_query_sha256):
+        """Read exact historical reply and predecessor HEADs from the native journal.
+
+        Only the anchored, already replayed chain is examined. No new reply,
+        attempt, generation or external freshness claim is made.
+        """
+        _hash(expected_query_sha256)
+        self._check()
+        require(self.temporal_status == "PASS", "reconciliation_receipt_temporal")
+        tip = self.head_sha256
+        entries = [entry for entry in self._queries.values()
+                   if digest(entry["query"]) == expected_query_sha256]
+        require(len(entries) == 1, "reconciliation_receipt_query")
+        entry = entries[0]
+        reply = entry["reply"]
+        require(reply is not None and reply["failure"] is None and
+                reply["response"] is not None, "reconciliation_receipt_unresolved")
+        def head_for(event, sha):
+            generation = unpack(self._object("generations", event["generation_digest"])["state"])
+            h = {"format": self._head_format, "record_id": self._record,
+                 "configuration_sha256": self._configuration, "sequence": event["sequence"],
+                 "journal_digest": sha, "generation_digest": event["generation_digest"],
+                 "generation": generation.confirmed.generation}
+            return digest(canonical({"head": h, "sha256": digest(canonical(h))}))
+        sha = self._head["journal_digest"]
+        matches = []
+        for seq in range(self._head["sequence"], -1, -1):
+            event = self._object("journal", sha)
+            require(event["sequence"] == seq and event["format"] == FORMAT,
+                    "reconciliation_receipt_chain")
+            if event["operation"] == "reconcile_reply_v1" and unpack(event["args"]) == reply:
+                require(seq > 0 and event["previous"] is not None,
+                        "reconciliation_receipt_predecessor")
+                predecessor = self._object("journal", event["previous"])
+                require(predecessor["sequence"] == seq - 1, "reconciliation_receipt_predecessor")
+                matches.append((head_for(predecessor, event["previous"]), head_for(event, sha)))
+            sha = event["previous"]
+        require(sha is None and len(matches) == 1, "reconciliation_receipt_chain")
+        before, after = matches[0]
+        require(self.head_sha256 == tip, "reconciliation_receipt_head_changed")
+        return {"query_sha256": expected_query_sha256, "head_before": before, "head_after": after,
+                "response_sha256": digest(reply["response"]),
+                "result_sha256": None if reply["result"] is None else digest(reply["result"])}
 
     def record_reconciliation(self, operation, args):
         require(operation in {"reconcile_query_v1", "reconcile_reply_v1"}, "operation_unknown")

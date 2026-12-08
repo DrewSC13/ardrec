@@ -1,0 +1,5 @@
+# CII-AL04-0002 — Custodia temporal durable / Durable temporal retention
+
+ES: ClockArchive y ProtocolRejectionArchive comparten la instalación exclusiva de CII-A9-0001 y la lectura verificada por descriptor. Se rechazan enlaces adicionales, sustitución de la entrada (incluso con bytes idénticos) y reemplazo o cambio de permisos del directorio retenido. Se sincronizan datos y directorio antes del acuse; tras un fallo posterior a la instalación no se borra el objeto final y se recupera por su huella esperada. Los formatos, huellas, clasificación temporal y criterios de rechazo originales no cambian. No se repara ni promociona material histórico ambiguo. Los ensayos de archivos temporales no demuestran pérdida física de energía ni frescura independiente frente al mismo UID.
+
+EN: Both existing archives share exclusive atomic installation and descriptor-bound readback. The original formats, hashes and classification are retained. An uncertain acknowledgement does not remove the installed object; exact-pin recovery is required. No operational permission, tool duration, physical freshness, or closure of AL04-R01/R02/R03 is claimed.

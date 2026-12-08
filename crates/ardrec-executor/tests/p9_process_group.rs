@@ -213,6 +213,26 @@ fn dropping_supervisor_reaps_its_leader() {
 }
 
 #[test]
+fn group_terminal_clock_is_stable_and_non_authoritative() {
+    let mut supervisor = adopt(grouped("short"), 3000, 100);
+    assert!(supervisor.clock_observation().is_none());
+    let outcome = supervisor.run().unwrap();
+    let observation = supervisor.clock_observation().unwrap().unwrap().clone();
+    let (lo, hi) = observation.elapsed_bounds_ns();
+    assert!(lo <= hi);
+    let doc = observation.document();
+    assert_eq!(doc["leader_pid"], supervisor.leader_pid());
+    assert_eq!(doc["terminal_observation"], "GROUP_LEADER_EXITED");
+    assert_eq!(doc["global_cleanup_accredited"], false);
+    assert_eq!(doc["operational_dispatch"], false);
+    assert_eq!(supervisor.poll().unwrap(), outcome);
+    assert_eq!(
+        supervisor.clock_observation().unwrap().unwrap(),
+        &observation
+    );
+}
+
+#[test]
 fn terminal_outcome_is_stable() {
     let child = grouped("short");
     let mut supervisor = adopt(child, 3000, 100);

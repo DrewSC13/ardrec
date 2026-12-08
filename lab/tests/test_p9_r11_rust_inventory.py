@@ -54,7 +54,14 @@ class P9R11InventoryTests(unittest.TestCase):
         self.assertEqual(result['r99_rust_tests'], 7)
         # R105 incorpora diez pruebas SSHv2, sin modificar las 108 anteriores.
         self.assertEqual(result['r105_rust_tests'], 10)
-        self.assertEqual(result['current_rust_lib_tests'], 131)
+        # CII: preserve the 131 previous identities and six exact successors.
+        self.assertEqual(result['cii_supervision_rust_tests'], 6)
+        self.assertEqual(result['current_rust_lib_tests'], 137)
+        self.assertEqual(
+            result['current_rust_lib_tests']
+            - result['cii_supervision_rust_tests'],
+            131,
+        )
         self.assertEqual(result['al06_receipt_rust_tests'], 3)
         self.assertFalse(result['historical_inventory_changed'])
 

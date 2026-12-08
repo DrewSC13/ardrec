@@ -586,8 +586,14 @@ def publish_reviewed_result(store_path, *, report, expected_report_sha256,
                  inspect_recovery(store) == decision, 'AL06_RESULT_CHANGED')
             store.publish_analytical_semantics(**args, snapshot_sha256=pin,
                                                expected_head=pins['expected_head'])
-            proof = store.recover_structural_publication(**args, snapshot_sha256=pin,
-                        expected_previous_head=pins['expected_head'], expected_source=candidate.source_sha256)
+            recovered = recover_reviewed_result_publication(store, expected_generation=g,
+                reference=reference, expected_previous_head=pins['expected_head'],
+                expected_snapshot=pin, expected_source=candidate.source_sha256,
+                expected_review_sha256=expected_report_sha256,
+                expected_request_sha256=expected_request_sha256,
+                expected_terminal_report_sha256=expected_terminal_report_sha256,
+                expected_result_sha256=expected_result_sha256)
+            proof = recovered['structural_publication']
             need(proof['state_sha256'] == candidate.state_sha256, 'AL06_A9_PUBLICATION_READBACK')
             confirmed = store.state
             incorporated = [a for a in confirmed.attempts if a.identity['attempt_id'] == req['attempt_id']]
@@ -611,3 +617,90 @@ def publish_reviewed_result(store_path, *, report, expected_report_sha256,
                        'operational_dispatch':False, 'p8':'NO-GO'}
             receipt['sha256'] = digest(receipt)
             return receipt
+
+
+def recover_reviewed_result_publication(store, *, expected_generation, reference,
+                                        expected_previous_head, expected_snapshot,
+                                        expected_source, expected_review_sha256,
+                                        expected_request_sha256, expected_terminal_report_sha256,
+                                        expected_result_sha256):
+    """Read back the exact last A9I publication and retained case material.
+
+    This is structural recovery, not replay of the pre-publication review.
+    An event name alone never proves that a review actually ran. The caller
+    must retain its independently expected pins. No write, query, dispatch,
+    numerical promotion or reconstruction of missing evidence is performed.
+    """
+    from hashlib import sha256
+    from ardrec.messages import correlate, decode_message
+    from ardrec.evidence.native_evidence_provenance import _reconciled_full_result
+    for pin in (expected_previous_head, expected_snapshot, expected_source,
+                expected_review_sha256, expected_request_sha256,
+                expected_terminal_report_sha256):
+        fingerprint(pin)
+    if expected_result_sha256 is not None:
+        fingerprint(expected_result_sha256)
+    need(type(store) is DurableStore, 'AL06_A9I_RECOVERY_STORE')
+    event = 'A9I-' + expected_review_sha256
+    args = dict(expected_generation=expected_generation, reference=reference,
+                event=event, snapshot_sha256=expected_snapshot,
+                expected_previous_head=expected_previous_head,
+                expected_source=expected_source)
+    proof = store.recover_structural_publication(**args)
+    state = store.state
+    need(store.temporal_status == 'PASS' and not state.pending_attempts and
+         state.confirmed.generation == expected_generation + 1,
+         'AL06_A9I_RECOVERY_STATE')
+    incorporated = [a for a in state.attempts if a.incorporation is not None
+                    and a.incorporation.generation == proof['generation']]
+    need(len(incorporated) == 1, 'AL06_A9I_RECOVERY_INVENTORY')
+    attempt = incorporated[0]
+    req = attempt.identity
+    need(attempt.incorporation.event_reference == event and req['scope'] == 'attempt'
+         and attempt.technical_resolved and bool(attempt.reports),
+         'AL06_A9I_RECOVERY_ATTEMPT')
+    terminal = attempt.reports[-1]
+    need(sha256(attempt.request).hexdigest() == expected_request_sha256 and
+         sha256(terminal.message).hexdigest() == expected_terminal_report_sha256,
+         'AL06_A9I_RECOVERY_ATTEMPT_PIN')
+    snapshot = attempt.snapshot
+    phase = snapshot['phase']
+    started = phase == 'completed'
+    raw = None
+    if started:
+        need(snapshot['start']['status'] == 'VERIFICADO' and
+             snapshot['termination']['status'] == 'VERIFICADO' and
+             snapshot['cleanup']['status'] in {'completed', 'not_required'} and
+             snapshot['result']['status'] == 'DISPONIBLE', 'AL06_A9I_RECOVERY_FACTS')
+        message = decode_message(terminal.message)
+        if message['message_type'] == 'execution_result':
+            raw = terminal.message
+        else:
+            raw = _reconciled_full_result(attempt, store.reconciliation_history)
+        need(raw is not None, 'AL06_A9I_RECOVERY_RESULT_MISSING')
+        result = decode_message(raw)
+        correlate(req, result)
+        need(result['message_type'] == 'execution_result' and
+             result['attempt_id'] == req['attempt_id'] and
+             result['message_id'] == snapshot['result']['reference'] and
+             result['payload']['snapshot']['phase'] == phase and
+             sha256(raw).hexdigest() == expected_result_sha256,
+             'AL06_A9I_RECOVERY_RESULT_PIN')
+    else:
+        need(phase == 'not_started' and snapshot['start']['status'] == 'NO_INICIADO' and
+             snapshot['termination']['status'] == 'NO_APLICA' and
+             snapshot['cleanup']['status'] == 'not_required' and
+             snapshot['result']['status'] == 'NO_DISPONIBLE' and
+             expected_result_sha256 is None, 'AL06_A9I_RECOVERY_ABSENCE')
+    need(store.recover_structural_publication(**args) == proof and store.state == state,
+         'AL06_A9I_RECOVERY_CHANGED')
+    result = {'schema':'ardrec-al06-result-structural-recovery-1',
+              'structural_publication':proof, 'review_sha256':expected_review_sha256,
+              'prepublication_review_replayed':False, 'attempt_id':req['attempt_id'],
+              'service_scenario_id':req['service_scenario_id'],
+              'request_sha256':expected_request_sha256,
+              'terminal_report_sha256':expected_terminal_report_sha256,
+              'result_sha256':None if raw is None else sha256(raw).hexdigest(),
+              'start_count_increment':int(started), 'technical_truth_accredited':False,
+              'confirmed_rf':None, 'operational_dispatch':False, 'p8':'NO-GO'}
+    return {**result, 'sha256':digest(result)}

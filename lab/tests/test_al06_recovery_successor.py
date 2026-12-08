@@ -71,12 +71,12 @@ class RecoverySuccessorTests(unittest.TestCase):
         self.assertFalse(dest.exists());self.check_source(f)
 
     def test_failure_before_marker_preserves_original(self):
-        f=self.fixture();dest=self.destination();original=os.link
+        f=self.fixture();dest=self.destination();original=native._install_bundle_marker
         def fail(src,dst,*args,**kwargs):
             if str(dst)==str(dest/'bundle.json'):
                 raise OSError('fixture marker failure')
             return original(src,dst,*args,**kwargs)
-        with patch.object(native.os,'link',side_effect=fail):
+        with patch.object(native,'_install_bundle_marker',side_effect=fail):
             with self.assertRaises(OSError): self.call(f,dest)
         self.assertFalse((dest/'bundle.json').exists())
         self.assertTrue((dest/'bundle.pending.json').is_file())

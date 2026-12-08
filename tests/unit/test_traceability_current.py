@@ -135,7 +135,7 @@ class CurrentTraceabilityTests(unittest.TestCase):
             observed, checks
         )
         self.assertEqual(
-            report["current_rust_lib_tests"], 131
+            report["current_rust_lib_tests"], 137
         )
         self.assertEqual(report["r99_rust_tests"], 7)
         self.assertEqual(report["r105_rust_tests"], 10)
@@ -194,7 +194,7 @@ class CurrentTraceabilityTests(unittest.TestCase):
         self.assertEqual(
             checker.verify_p8_rust_inventory(observed, checks)[
                 "current_rust_lib_tests"
-            ], 131
+            ], 137
         )
         target = "crates/ardrec-executor/src/r105_ssh_kexinit_loopback.rs::r105_rejects_non_ssh"
         missing = dict(observed)
@@ -351,6 +351,57 @@ class CurrentTraceabilityTests(unittest.TestCase):
             with self.subTest(path=path), patch.dict(checker.E3_7_SOURCE_SHA256, {path: '0'*64}):
                 with self.assertRaisesRegex(ValueError, 'Fuente E3.7 modificada'):
                     self.validate()
+
+
+    def test_cii_exact_inventory_and_historical_baseline(self):
+        report = self.validate()
+        self.assertEqual(report['cii_python_methods'], 34)
+        self.assertEqual(report['cii_rust_lib_methods'], 6)
+        self.assertEqual(report['current_rust_lib_methods'], 137)
+        self.assertEqual(report['cii_reviewed_source_successors'], 20)
+        self.assertEqual(report['baseline_python_tests'], 405)
+        self.assertEqual(report['baseline_rust_tests'], 73)
+        self.assertEqual(report['system_functional_acceptance'], 'PENDING')
+        self.assertEqual(report['experimental_validation'], 'NOT_RUN')
+
+    def test_cii_missing_or_extra_python_identity_rejected(self):
+        target = min(checker.CII_PYTHON_IDS)
+        original = self.inventory
+        for inventory in ([x for x in original if x != target],
+                          [*original, target + '_extra']):
+            self.inventory = inventory
+            with self.assertRaisesRegex(ValueError, 'Metodos Python CII'):
+                self.validate()
+        self.inventory = original
+
+    def test_cii_predecessor_cannot_be_rewritten(self):
+        for path, (previous, current) in checker.CII_SOURCE_SUCCESSORS.items():
+            with self.subTest(path=path):
+                self.assertEqual(checker.cii_successor_digest(path, previous), current)
+                with self.assertRaisesRegex(ValueError, 'Huella predecesora CII'):
+                    checker.cii_successor_digest(path, current)
+
+    def test_cii_new_source_pin_mismatch_rejected(self):
+        from unittest.mock import patch
+        for path in checker.CII_NEW_SOURCE_SHA256:
+            with self.subTest(path=path), patch.dict(checker.CII_NEW_SOURCE_SHA256, {path: '0'*64}):
+                with self.assertRaisesRegex(ValueError, 'Fuente CII modificada'):
+                    self.validate()
+
+    def test_cii_rust_missing_or_extra_identity_rejected(self):
+        checks = checker.indexed(self.registry['test_inventory'])
+        observed = {}
+        for path in (ROOT / 'crates/ardrec-executor/src').rglob('*.rs'):
+            for name in checker.re.findall(r'#\[test\]\s*fn\s+(\w+)\s*\(', path.read_text(encoding='utf-8')):
+                observed[path.relative_to(ROOT).as_posix() + '::' + name] = name
+        target = checker.CII_RUST_TEST_PATH + '::' + min(checker.CII_RUST_TEST_IDS)
+        missing = dict(observed)
+        missing.pop(target)
+        extra = dict(observed)
+        extra[checker.CII_RUST_TEST_PATH + '::unregistered'] = 'unregistered'
+        for inventory in (missing, extra):
+            with self.assertRaisesRegex(ValueError, 'Inventario Rust incompleto'):
+                checker.verify_p8_rust_inventory(inventory, checks)
 
 
 if __name__=='__main__':unittest.main()

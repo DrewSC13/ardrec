@@ -401,10 +401,148 @@ class HostTelemetry:
                              load=load, ticks=ticks)
 
 
-def run_tui(view: dict[str, Any]) -> None:
+
+def r36_documents(data, tab):
+    if tab == 'modelo':
+        from .r36_dev_integrated import model_documents
+        return model_documents(data)
+    if tab == 'a1a2':
+        return [(name, value) for name, value in sorted(data['docs'].items())]
+    if tab == 'json':
+        return [('native-review.json', data['report']),
+                ('integrated-handoff.json', data['handoff']),
+                ('semantic-integration.json', data['semantic']),
+                ('retained-dev-archive.json', data['archive']),
+                *sorted(data['docs'].items())]
+    if tab == 'semantica':
+        return [('semantic-integration.json', data['semantic'])]
+    if tab == 'archivo':
+        return [('retained-dev-archive.json', data['archive'])]
+    return []
+
+
+def r36_product_lines(data, selected, proto, tab, document, original_detail):
+    import json
+    from ardrec.coordination.r36_dev_retained import PINS
+    row = data['rows'][proto]
+    if tab == 'modelo' or (tab == 'algoritmo' and selected == 2):
+        from .r36_dev_integrated import lines
+        details = lines(data, proto, tab, document)
+        if tab == 'algoritmo':
+            details += ['', '--- A3 RETENIDO / HISTORICO ---', *original_detail(data, selected, proto, tab, '')]
+        return details
+    docs = r36_documents(data, tab)
+    if docs:
+        index = document % len(docs)
+        name, value = docs[index]
+        meta = {'native-review.json': (data['report_raw_sha256'], data['report_bytes']),
+                'retained-dev-archive.json': (data['archive_sha256'], data['archive_bytes']),
+                'integrated-handoff.json': ('b9b768a7484c7c25d757629936a56696734fe1d51bca1a5d44627516dfad54c3', None),
+                'semantic-integration.json': ('be2907d8472faa1dc5b9d244c37fc6e4a308d6ba5e58d6c5fe24cf2dfecccf82', None)}
+        digest, size = meta.get(name, (PINS.get(name, 'ND'), None))
+        return [f'DOCUMENTO {index+1}/{len(docs)}: {name}',
+                'DEV_REAL_RETAINED | JSON proyectado, no original privado',
+                'SHA256 raw fuente: ' + digest,
+                'Bytes originales: ' + (str(size) if size is not None else 'ND en esta vista'),
+                '[ / ] documento | / buscar | f/F coincidencias | v pantalla', '',
+                *json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True).splitlines()]
+    if tab == 'informe':
+        out = ['INFORME CONSOLIDADO | DEV_REAL_RETAINED | NO ES LIVE',
+               '3 expedientes retenidos; no son nuevas adquisiciones ni EXP.',
+               'Sello revision: ' + data['report_sha256'], '',
+               'PROTOCOLO | R0 | CN | A6 TECNICA | RF CONFIRMADO | SOPORTES']
+        for p in ('ssh', 'ftp', 'smb'):
+            r = data['rows'][p]
+            out += [f'{p.upper():<9} | {r["initial_risk"]} | {r["normalized_criticality"]} | {r["technical_a6"]} | ND | {len(r["supports"])}',
+                    '  Servicio: '+r['service_id']+' / '+r['case_id'],
+                    '  Intento retenido: '+r['attempt_id'],
+                    '  Recibo raw: '+r['receipt_sha256']]
+        out += ['', 'TOTAL SOPORTES CORRELACIONADOS: '+str(sum(len(r['supports']) for r in data['rows'].values())),
+                'Rust: resultados retenidos; no ejecutado nuevamente.',
+                'A9 operacional: NOT_PUBLISHED | P8: NO-GO',
+                'VM actual: ND | productor prospectivo: NO CONECTADO',
+                'Nuevas adquisiciones de esta vista: 0',
+                'El archivo retenido no constituye publicacion A9.']
+        return out
+    if tab == 'matematica':
+        report_rows = data['report'].get('services', [])
+        exact = next((r for r in report_rows if isinstance(r, dict) and r.get('protocol') == proto), {}) if isinstance(report_rows, list) else {}
+        lines = [proto.upper()+' | MATEMATICA RETENIDA | A2/A6/A7/A8/A9',
+                 'R0 (handoff): '+str(row['initial_risk']),
+                 'CN (handoff): '+str(row['normalized_criticality']),
+                 'A6 tecnica: '+str(row['technical_a6']),
+                 'Et tecnico: ND', 'Rf confirmado: ND',
+                 'No se recalcula ni confirma riesgo desde esta pantalla.', '',
+                 'Campos visibles de la revision nativa (si existen):']
+        for k in ('et','candidate_rf','conditional_rf','rf_candidate','lower','upper','decision','recommendation','a7','a8','a9'):
+            if k in exact:
+                lines += [k+': '+json.dumps(exact[k], ensure_ascii=True, sort_keys=True)]
+        lines += ['','[j] inspector de la revision nativa / [d] preparacion A1/A2']
+        return lines
+    if tab == 'eventos':
+        return ['EVENTOS PROSPECTIVOS | SIN PRODUCTOR CONECTADO',
+                'No se han recibido eventos de una sesion DEV nueva.',
+                'Estado actual de VM/red: ND; snapshot R36 es historico.',
+                'Presupuesto anterior: consumido (maestro 0053).',
+                'No existe autorizacion prospectiva acreditada en esta vista.',
+                'No se inicia actividad desde el visor.', '',
+                'Para el historial retenido utilice [i].',
+                'Arranque, captura, Rust, Python, A1-A10 y restauracion:',
+                'esperando un productor nativo autorizado; no se simulan eventos.']
+    if tab == 'ayuda':
+        return ['AYUDA R36.2 | DEV RETENIDO',
+                '1-9/0: A1-A10 | h/l o izquierda/derecha: algoritmo',
+                's: servicio siguiente | a: algoritmo | e: soportes',
+                'j: JSON | d: A1/A2 | m: semantica | k: archivo',
+                'i: historial | b: matematica | t: informe | o: eventos',
+                'u: cuatro verticales MODELO A10 | 3: A3 prospectivo declarado',
+                'v o F11: pantalla completa del detalle / regresar',
+                '[ y ]: documento anterior/siguiente en inspector',
+                'Arriba/Abajo: linea | PgUp/PgDn: pagina',
+                'g/Home: inicio | G/End: final',
+                '/: buscar sin eliminar contexto | f/F: siguiente/anterior',
+                'r: limpiar busqueda | Esc: volver / cancelar busqueda',
+                '?: ayuda | q: salir de la interfaz', '',
+                'JSON: se recorre toda la proyeccion disponible.',
+                'Los originales privados y las guardas permanecen intactos.']
+    return original_detail(data, selected, proto, tab, '')
+
+
+def r36_wrap(lines, columns):
+    import unicodedata
+    columns = max(1, columns)
+    result = []
+    for line in lines:
+        safe = ''.join(c if c.isprintable() and unicodedata.category(c) != 'Cf' else '?' for c in str(line))
+        # All UI cells are ASCII, so curses clipping and offsets agree.
+        safe = safe.encode('ascii', 'backslashreplace').decode('ascii')
+        result.extend(safe[i:i+columns] for i in range(0, len(safe), columns)) if safe else result.append('')
+    return result
+
+
+def r36_position(lines, offset, available, query='', jump=0, cursor=None):
+    available = max(1, available)
+    maximum = max(0, len(lines)-available)
+    offset = min(max(0, offset), maximum)
+    hits = [i for i, line in enumerate(lines) if query and query.casefold() in line.casefold()]
+    if not hits:
+        cursor = None
+    elif jump:
+        anchor = offset - 1 if cursor is None and jump > 0 else offset + 1 if cursor is None else cursor
+        if jump > 0:
+            cursor = next((i for i in hits if i > anchor), hits[0])
+        else:
+            cursor = next((i for i in reversed(hits) if i < anchor), hits[-1])
+        offset = min(cursor, maximum)
+    return offset, hits, cursor
+
+
+def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
+            retained_error: str | None = None) -> None:
     """Responsive ncurses screen; keyboard never invokes a host operation."""
     import curses
     import sys
+    from ardrec.coordination.r36_dev_retained import detail as retained_detail
     require(sys.stdin.isatty() and sys.stdout.isatty(), 'interactive_terminal_required')
 
     def loop(screen: Any) -> None:
@@ -456,10 +594,28 @@ def run_tui(view: dict[str, Any]) -> None:
 
         selected = 0
         offset = 0
+        product = retained is not None or retained_error is not None
+        service = 0
+        tabs = {ord("a"): "algoritmo", ord("e"): "soportes", ord("j"): "json",
+                ord("m"): "semantica", ord("d"): "a1a2", ord("i"): "historial", ord("k"): "archivo",
+                ord("b"): "matematica", ord("t"): "informe", ord("o"): "eventos", ord("u"): "modelo"}
+        tab = "algoritmo"
+        search = ""
+        searching = False
+        full = False
+        document = 0
+        jump = 0
+        match_cursor = None
+        last_search = None
+        available = 1
         help_mode = False
         telemetry: HostTelemetry | None = None
+        from ardrec.coordination.r36_local_observation import Observer
+        observer = Observer() if retained is not None else None
         while True:
             telemetry = HostTelemetry.read(telemetry)
+            if observer is not None:
+                observer.refresh()
             height, width = screen.getmaxyx()
             screen.erase()
             if width < 76 or height < 20:
@@ -468,55 +624,161 @@ def run_tui(view: dict[str, Any]) -> None:
                 screen.refresh()
             else:
                 put(0, 0, ' ARDREC | OBSERVABILIDAD R36.2 ', 1, True)
-                put(0, 37, '[R36 HOST REAL]', 2, True)
-                put(0, 57, '[A1-A10 DEV]', 3, True)
+                put(0, 37, '[RETENIDO]' if product else '[R36 HOST REAL]', 3 if product else 2, True)
+                put(0, 57, '[LIVE BLOQ]' if product else '[A1-A10 DEV]', 3, True)
                 put(1, 0, ('=' * (width - 1)), 1)
                 put(2, 1, 'Prometheus / SO REAL (en vivo, solo lectura)', 6)
                 barw = min(42, max(28, width // 2 - 22))
                 meter(3, 1, 'CPU', telemetry.cpu, barw)
                 meter(4, 1, 'RAM', telemetry.ram, barw)
-                loads = telemetry.load or (0, 0, 0)
-                put(3, width // 2, f'LOAD: {loads[0]:.2f} / {loads[1]:.2f} / {loads[2]:.2f}', 6)
+                loads = telemetry.load
+                put(3, width // 2, ('LOAD: ND' if loads is None else f'LOAD: {loads[0]:.2f} / {loads[1]:.2f} / {loads[2]:.2f}'), 6)
                 put(4, width // 2, 'MEM TOTAL: ' + (str(telemetry.total_mib) + ' MiB'
                                            if telemetry.total_mib is not None else 'ND'), 6)
-                put(5, 1, 'R35: INACTIVO VERIFICADO | nft: PASS | nwfilter: DROP ALL', 2, True)
-                put(6, 1, 'P8: NO-GO | Pruebas reales de servicios: NO EJECUTADAS', 3, True)
+                if product:
+                    put(5, 1, 'R36 HISTORICO: ' + view['host_evidence']['snapshot_file_mtime_utc'] + (' | VM actual: ND | ' + observer.summary() if observer else ' | VM actual: ND'), 3, True)
+                    status = '3/3 DEV RETENIDAS | nuevas: 0' if retained is not None else 'FUENTE RETENIDA BLOQUEADA'
+                    put(6, 1, 'P8: NO-GO | ' + status + ' | LIVE no conectado', 3, True)
+                else:
+                    put(5, 1, 'R35: INACTIVO VERIFICADO | nft: PASS | nwfilter: DROP ALL', 2, True)
+                    put(6, 1, 'P8: NO-GO | Pruebas reales de servicios: NO EJECUTADAS', 3, True)
                 put(7, 0, '-' * (width - 1), 1)
 
-                left = min(40, max(30, width // 3))
+                expanded = product and (full or height < 30)
+                left = 0 if expanded else min(40, max(30, width // 3))
                 pane_width = width - left - 4
-                section(8, 1, 'LABORATORIO REAL / R36 SNAPSHOT', left - 1)
-                for i, role in enumerate(ROLES):
-                    put(9 + i, 2, f'{role.upper():<7} VM   APAGADA', 2)
-                for i, role in enumerate(NETWORK_ROLES):
-                    put(13 + i, 2, f'{role.upper():<7} RED  INACTIVA', 2)
-                section(17, 1, 'A1-A10  /  ESCENARIO DEV', left - 1)
-                menu_y = 18
-                for i, stage in enumerate(view['algorithm_evidence']['states']):
-                    y = menu_y + i
-                    if y >= height - 2:
-                        break
-                    selected_mark = '>' if i == selected else ' '
-                    label = f'{selected_mark} {i+1:02d} {stage["algorithm"]} {STAGE_NAMES[i]}'
-                    put(y, 2, label[:left - 4], 1 if i == selected else 6, i == selected)
+                if not expanded:
+                    section(8, 1, 'LAB R36 HIST + PROC' if product else 'LABORATORIO REAL / R36 SNAPSHOT', left - 1)
+                    for i, role in enumerate(ROLES):
+                        mark = '>' if product and i == service else ' '
+                        put(9 + i, 2, f'{mark}{role.upper():<7} VM HIST APAG.' if product else f'{role.upper():<7} VM   APAGADA', 3 if product else 2)
+                    for i, role in enumerate(NETWORK_ROLES):
+                        if product:
+                            sampled = observer.role_status(role) if observer is not None else 'ND'
+                            put(13 + i, 2, f'{role.upper():<5} QEMU {sampled}'[:left-4], 3)
+                        else:
+                            put(13 + i, 2, f'{role.upper():<7} RED  INACTIVA', 2)
+                    section(17, 1, 'A1-A10 / DEV RETENIDO' if product else 'A1-A10  /  ESCENARIO DEV', left - 1)
+                    menu_y = 18
+                    menu_start = max(0, selected - max(0, height - menu_y - 3))
+                    for i in range(menu_start, len(STAGES)):
+                        stage = {'algorithm': STAGES[i]} if product else view['algorithm_evidence']['states'][i]
+                        y = menu_y + i - menu_start
+                        if y >= height - 2:
+                            break
+                        selected_mark = '>' if i == selected else ' '
+                        label = f'{selected_mark} {i+1:02d} {stage["algorithm"]} {STAGE_NAMES[i]}'
+                        put(y, 2, label[:left - 4], 1 if i == selected else 6, i == selected)
                 detail_x = left + 1
-                section(8, detail_x, 'TRAZA Y GUARDAS / ALGORITMO ' + STAGES[selected], pane_width)
-                details = stage_detail(view, selected, width=pane_width - 2)
-                available = max(0, height - 12)
-                offset = min(offset, max(0, len(details) - available))
+                section(8, detail_x, ('DEV / ' + tab.upper() + ' / ' if product else 'TRAZA Y GUARDAS / ALGORITMO ') + STAGES[selected], pane_width)
+                if retained_error is not None:
+                    details = ['BLOQUEO: fuente retenida no verificada', retained_error, 'No se presentan datos sustitutos ni se inicia actividad fisica.']
+                elif retained is not None:
+                    details = (observer.lines() if tab == "eventos" and observer is not None else
+                               r36_product_lines(retained, selected, NETWORK_ROLES[service], tab, document, retained_detail))
+                    details = r36_wrap(details, pane_width - 2)
+                else:
+                    details = stage_detail(view, selected, width=pane_width - 2)
+                available = max(1, height - 12)
+                if product:
+                    search_key = (tab, document, service, selected, pane_width, search)
+                    if search_key != last_search:
+                        match_cursor = None
+                        last_search = search_key
+                    offset, hits, match_cursor = r36_position(details, offset, available, search, jump, match_cursor)
+                    jump = 0
+                else:
+                    hits = []
+                    offset = min(offset, max(0, len(details) - available))
                 for n, row in enumerate(details[offset:offset+available]):
                     color = (3 if row.startswith(('ORIGEN:', 'TIPO:', 'BLOQUEO:')) else
                              2 if row.startswith(('ESTADO:', '3 REDES')) else 6)
-                    put(9 + n, detail_x + 1, row[:pane_width - 2], color,
-                        row.startswith(('ESTADO:', 'BLOQUEO:')))
-                put(height - 2, 0, '-' * (width - 1), 1)
+                    matched = product and n + offset in hits
+                    put(9 + n, detail_x + 1, row[:pane_width - 2], 3 if matched else color,
+                        matched or row.startswith(('ESTADO:', 'BLOQUEO:')))
+                if product:
+                    last = min(len(details), offset + available)
+                    position = f' {tab.upper()} | {NETWORK_ROLES[service].upper()} | {STAGES[selected]} | LINEAS {offset+1 if details else 0}-{last}/{len(details)} | BUSQUEDA {len(hits)} | ' + ('AMPLIADO' if expanded else 'PANEL') + ' '
+                    put(height - 2, 0, position.ljust(width - 1, '-'), 1, True)
+                else:
+                    put(height - 2, 0, '-' * (width - 1), 1)
                 footer = ('[1-9,0] algoritmo  [< > / h l] navegar  [Up/Down] desplazar'
                           '  [?] ayuda  [q] salir')
-                if help_mode:
+                if product:
+                    footer = '[s] Serv [1-0] A [j] JSON [v] Ampliar [b] Mat [u] Modelo [o] Eventos [/] Buscar [?] Ayuda [q] Salir'
+                    if tab in ('json','a1a2','semantica','archivo','modelo'):
+                        footer = '[[/]] Documento [v] Ampliar [Up/Down] Scroll [PgUp/Dn] Pag [f/F] Buscar sig/ant [a] A [q] Salir'
+                    if searching:
+                        footer = 'Buscar: ' + search + ' | Enter aceptar / Esc cancelar'
+                elif help_mode:
                     footer = 'SIN RED / SIN SUDO / SIN INICIO / SIN DESPACHO; r refresca vista, q sale'
                 put(height - 1, 1, footer, 3)
                 screen.refresh()
             key = screen.getch()
+            if product and searching:
+                if key in (10, 13, curses.KEY_ENTER):
+                    searching = False
+                    jump = 1
+                elif key == 27:
+                    search = ''
+                    searching = False
+                elif key in (8, 127, curses.KEY_BACKSPACE):
+                    search = search[:-1]
+                elif 32 <= key <= 126 and len(search) < 80:
+                    search += chr(key)
+                offset = 0
+                continue
+            if product and key == ord('/'):
+                search = ''
+                searching = True
+                offset = 0
+                continue
+            if product and key in (ord('v'), curses.KEY_F11):
+                full = not full
+                continue
+            if product and key == 27 and (full or tab != 'algoritmo'):
+                full = False
+                tab = 'algoritmo'
+                offset = 0
+                search = ''
+                continue
+            if product and key == ord('?'):
+                tab = 'algoritmo' if tab == 'ayuda' else 'ayuda'
+                full = tab != 'algoritmo'
+                offset = 0
+                search = ''
+                continue
+            if product and key in (ord('['), ord(']')) and retained is not None:
+                docs = r36_documents(retained, tab)
+                if docs:
+                    document = (document + (1 if key == ord(']') else -1)) % len(docs)
+                    offset = 0
+                    search = ''
+                continue
+            if product and key in (ord('g'), curses.KEY_HOME, ord('G'), curses.KEY_END):
+                offset = 0 if key in (ord('g'), curses.KEY_HOME) else 10**9
+                continue
+            if product and key in (ord('f'), ord('F')):
+                jump = 1 if key == ord('f') else -1
+                continue
+            if product and key in (curses.KEY_NPAGE, curses.KEY_PPAGE):
+                offset = max(0, offset + (available if key == curses.KEY_NPAGE else -available))
+                continue
+            if product and key == ord('s'):
+                service = (service + 1) % len(NETWORK_ROLES)
+                offset = 0
+                continue
+            if product and key in tabs:
+                tab = tabs[key]
+                full = tab != 'algoritmo'
+                document = 0
+                search = ''
+                offset = 0
+                continue
+            if product and key in (ord('r'), ord('R')):
+                search = ''
+                offset = 0
+                continue
             if key in (ord('q'), ord('Q'), 27):
                 break
             if key in (ord('r'), ord('R')):
@@ -524,6 +786,10 @@ def run_tui(view: dict[str, Any]) -> None:
             if key == ord('?'):
                 help_mode = not help_mode
                 continue
+            if product and (key in (ord('l'), ord('n'), curses.KEY_RIGHT, ord('h'), ord('p'), curses.KEY_LEFT, ord('0')) or ord('1') <= key <= ord('9')):
+                tab = 'algoritmo'
+                full = False
+                search = ''
             if key in (ord('l'), ord('n'), curses.KEY_RIGHT):
                 selected = (selected + 1) % 10
                 offset = 0

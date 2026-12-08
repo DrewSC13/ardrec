@@ -43,6 +43,34 @@ jobs:
 
       - name: Verificar empaquetado / Verify packaging
         run: python scripts/verificar_ci.py python
+      - name: CII A9 instalacion atomica / Atomic installation
+        run: |
+          PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_atomic_install.py')
+          if loader.errors or suite.countTestCases() != 7:
+              raise SystemExit('CII_A9_DISCOVERY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 7 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_A9_FAIL')
+          print('CII_A9_ATOMIC_INSTALL=7/7')
+          PYCIIA9
+      - name: CII AL-04 durable retention / Custodia temporal durable
+        run: |
+          PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIAL04'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_al04_archive.py')
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit('CII_AL04_DISCOVERY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 8 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_AL04_FAIL')
+          print('CII_AL04_RETENTION=8/8')
+          PYCIIAL04
       - name: E3 semantic persistence and interrupted recovery
         run: |
           PYTHONPATH=src:lab/tests python3 -B - <<'PYE3'
@@ -252,6 +280,35 @@ jobs:
           print("AL06_RESULT_REVIEWED_INCORPORATION=10/10")
           PYAL06RESULT
 
+      - name: CII A9I structural recovery / Recuperacion de incorporacion
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIA9I'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_reviewed_result_recovery.py')
+          if loader.errors or suite.countTestCases() != 5:
+              raise SystemExit('CII_A9I_DISCOVERY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 5 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_A9I_FAIL')
+          print('CII_A9I_RECOVERY=5/5')
+          PYCIIA9I
+
+      - name: CII retained analytical TUI / Consulta integrada DEV
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_TUI'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_cii_retained_tui.py")
+          if loader.errors or suite.countTestCases() != 5:
+              raise SystemExit("CII_TUI_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("CII_TUI_FAIL")
+          print("CII_TUI=5/5")
+          PYCII_TUI
+
       - name: AL-06 reconciled documentary provenance / Procedencia documental conciliada
         run: |
           PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYAL06PROV'
@@ -408,13 +465,13 @@ jobs:
           import unittest
           loader = unittest.TestLoader()
           suite = loader.discover("lab/tests", pattern="test_al06_dev_binding.py")
-          if loader.errors or suite.countTestCases() != 14:
+          if loader.errors or suite.countTestCases() != 16:
               raise SystemExit("AL06_BIND_DISCOVERY_FAIL")
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           if (not result.wasSuccessful() or result.skipped or result.expectedFailures
-                  or result.unexpectedSuccesses or result.testsRun != 14):
+                  or result.unexpectedSuccesses or result.testsRun != 16):
               raise SystemExit("AL06_BIND_FAIL")
-          print("AL06_DEV_BINDING=14/14")
+          print("AL06_DEV_BINDING=16/16")
           PYAL06BIND
 
       - name: AL-06 retained native A10 / Consulta nativa retenida
@@ -2269,7 +2326,7 @@ jobs:
   rust:
     name: Rust - compilación / build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 90
     steps:
       - name: Obtener código / Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -2335,6 +2392,35 @@ jobs:
               raise SystemExit("AL06_VERTICAL_FAIL")
           print("AL06_VERTICAL=9/9")
           PYAL06VERTICAL
+      - name: CII AL-04 Rust supervisor interval retention / Custodia temporal del supervisor
+        run: |
+          cargo build --locked --offline --package ardrec-executor --example al04_supervision_fixture
+          ARDREC_CII_SUPERVISION_FIXTURE="$PWD/target/debug/examples/al04_supervision_fixture" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIAL04SUP'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_supervision_receipt.py')
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit('CII_AL04_SUPERVISION_DISCOVERY')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 8 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_AL04_SUPERVISION_FAIL')
+          print('CII_AL04_SUPERVISION_RECEIPT=8/8')
+          PYCIIAL04SUP
+      - name: CII AL-04 rejected supervisor capture / Custodia de capturas rechazadas
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIAL04CAPTURE'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover('lab/tests', pattern='test_cii_supervision_capture.py')
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit('CII_AL04_CAPTURE_DISCOVERY')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 8 or result.skipped
+                  or result.expectedFailures or result.unexpectedSuccesses):
+              raise SystemExit('CII_AL04_CAPTURE_FAIL')
+          print('CII_AL04_SUPERVISION_CAPTURE=8/8')
+          PYCIIAL04CAPTURE
       - name: AL-07 supervised Rust child reconciliation / Conciliacion supervisada Rust
         run: |
           cargo build --locked --offline --package ardrec-executor --example journal_probe --example al07_reconciliation_worker
@@ -2364,6 +2450,205 @@ jobs:
               raise SystemExit("AL07_BOUND_FAIL")
           print("AL07_FROZEN_RECONCILIATION=12/12")
           PYAL07BOUND
+
+      - name: CII AL07 frozen material / Material congelado de conciliacion
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIAL07'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_cii_frozen_material.py")
+          if loader.errors or suite.countTestCases() != 11:
+              raise SystemExit("CII_AL07_MATERIAL_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 11 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("CII_AL07_MATERIAL_FAIL")
+          print("CII_AL07_MATERIAL=11/11")
+          PYCIIAL07
+
+      - name: CII AL07 native reconciliation receipt / Recibo nativo de conciliacion
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIAL07RECEIPT'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_cii_bound_native_receipt.py")
+          if loader.errors or suite.countTestCases() != 5:
+              raise SystemExit("CII_BOUND_RECEIPT_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 5 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("CII_BOUND_RECEIPT_FAIL")
+          print("CII_BOUND_RECEIPT=5/5")
+          PYCIIAL07RECEIPT
+
+      - name: CII bound documentary assessment / Evaluacion documental vinculada
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIIA6BOUND'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover("lab/tests", pattern="test_cii_bound_assessment.py")
+          if loader.errors or suite.countTestCases() != 6:
+              raise SystemExit("CII_BOUND_ASSESSMENT_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 6 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit("CII_BOUND_ASSESSMENT_FAIL")
+          print("CII_BOUND_ASSESSMENT=6/6")
+          PYCIIA6BOUND
+
+      - name: CII typed AL07 source material / Material tipado AL07
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_TYPED_PROFILE'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_typed_case_material.py')
+          if loader.errors or suite.countTestCases()!=6: raise SystemExit('CII_TYPED_PROFILE_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=6 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_TYPED_PROFILE_FAIL')
+          print('CII_TYPED_PROFILE=6/6')
+          PYCII_TYPED_PROFILE
+
+      - name: CII local client identity / Identidad local de cliente
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_LIVE_CLIENT'
+          import os
+          from pathlib import Path
+          caps = ('CapInh', 'CapPrm', 'CapEff', 'CapAmb')
+          status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+          print('TEST_CONTEXT=' + repr({k: status[k].strip() for k in (*caps, 'NoNewPrivs')}), flush=True)
+          if os.geteuid() == 0 or any(int(status[k].strip(), 16) != 0 for k in caps) or status['NoNewPrivs'].strip() != '1': raise SystemExit('CII_TEST_CONTEXT_NOT_UNPRIVILEGED')
+          print('TEST_CONTEXT=PASS_NONROOT_ZERO_CAPABILITIES_NNP', flush=True)
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_live_client_identity.LiveClientIdentityTests','test_cii_live_client_material.LiveClientMaterialTests'])
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_LIVE_CLIENT_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_LIVE_CLIENT_TESTS')
+          print('CII_LIVE_CLIENT=7/7')
+          PYCII_LIVE_CLIENT
+
+      - name: CII signed DEV case scope / Alcance firmado de caso DEV
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_CASE_SCOPE'
+          import os, unittest
+          from pathlib import Path
+          status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+          if os.geteuid() == 0 or any(int(status[k].strip(), 16) != 0 for k in ('CapInh','CapPrm','CapEff','CapAmb')) or status['NoNewPrivs'].strip() != '1': raise SystemExit('CII_TEST_CONTEXT_NOT_UNPRIVILEGED')
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_dev_case_scope.CaseScopeTests','test_cii_scoped_live_client.ScopedLiveClientTests'])
+          if loader.errors or suite.countTestCases()!=9: raise SystemExit('CII_CASE_SCOPE_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=9 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_CASE_SCOPE_TESTS')
+          print('CII_CASE_SCOPE=9/9')
+          PYCII_CASE_SCOPE
+
+      - name: CII DEV scope custody / Custodia de alcance DEV
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_SCOPE_CUSTODY'
+          import os, unittest
+          from pathlib import Path
+          status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+          if os.geteuid() == 0 or any(int(status[k].strip(), 16) != 0 for k in ('CapInh','CapPrm','CapEff','CapAmb')) or status['NoNewPrivs'].strip() != '1': raise SystemExit('CII_TEST_CONTEXT_NOT_UNPRIVILEGED')
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_scope_custody.ScopeCustodyTests','test_cii_live_scope_custody.LiveScopeCustodyTests'])
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_SCOPE_CUSTODY_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_SCOPE_CUSTODY_TESTS')
+          print('CII_SCOPE_CUSTODY=7/7')
+          PYCII_SCOPE_CUSTODY
+
+      - name: CII scoped receipt replay / Reconstruccion de recibo de alcance
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_SCOPED_RECEIPT'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_scoped_case_receipt.ScopedReceiptTests'])
+          if loader.errors or suite.countTestCases()!=6: raise SystemExit('CII_SCOPED_RECEIPT_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=6 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_SCOPED_RECEIPT_TESTS')
+          print('CII_SCOPED_RECEIPT=6/6')
+          PYCII_SCOPED_RECEIPT
+
+      - name: CII integrated signed DEV cycle / Ciclo DEV vinculado
+        run: |
+          ARDREC_AL07_WORKER="$PWD/target/debug/examples/al07_reconciliation_worker" ARDREC_AL07_JOURNAL="$PWD/target/debug/examples/journal_probe" PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_BOUND_CYCLE'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_bound_cycle.py')
+          if loader.errors or suite.countTestCases()!=8: raise SystemExit('CII_BOUND_CYCLE_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=8 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_BOUND_CYCLE_TESTS')
+          print('CII_BOUND_CYCLE=8/8')
+          PYCII_BOUND_CYCLE
+
+      - name: CII prospective typed binding / Vinculacion tipada previa a A5
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_PREPARED_TYPED'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_prospective_typed_binding.ProspectiveTypedTests'])
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_PREPARED_TYPED_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_PREPARED_TYPED_TESTS')
+          print('CII_PREPARED_TYPED=7/7')
+          PYCII_PREPARED_TYPED
+
+      - name: CII prospective native configuration / Configuracion nativa prospectiva
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_CONFIGURATION'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_native_dev_configuration.NativeConfigurationTests'])
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_CONFIGURATION_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_CONFIGURATION_TESTS')
+          print('CII_CONFIGURATION=7/7')
+          PYCII_CONFIGURATION
+
+      - name: CII retained DEV review / Revision DEV retenida
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all --no-new-privs -- python3 -B - <<'PYCII_RETAINED_REVIEW'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.loadTestsFromNames(['test_cii_retained_dev_review.RetainedReviewTests'])
+          if loader.errors or suite.countTestCases()!=8: raise SystemExit('CII_RETAINED_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=8 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_RETAINED_TESTS')
+          print('CII_RETAINED_REVIEW=8/8')
+          PYCII_RETAINED_REVIEW
+
+      - name: CII native result successor / Incorporacion nativa revisada
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_RESULT_SUCCESSOR'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_native_result_successor.py')
+          if loader.errors or suite.countTestCases()!=7: raise SystemExit('CII_RESULT_SUCCESSOR_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=7 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_RESULT_SUCCESSOR_TESTS')
+          print('CII_RESULT_SUCCESSOR=7/7')
+          PYCII_RESULT_SUCCESSOR
+
+      - name: CII native preparation successor / Preparacion nativa revisada
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCII_PREPARATION_SUCCESSOR'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_native_preparation_successor.py')
+          if loader.errors or suite.countTestCases()!=5: raise SystemExit('CII_PREPARATION_SUCCESSOR_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=5 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_PREPARATION_SUCCESSOR_TESTS')
+          print('CII_PREPARATION_SUCCESSOR=5/5')
+          PYCII_PREPARATION_SUCCESSOR
+
+      - name: CII same native lineage / Genealogia nativa unica
+        run: |
+          PYTHONPATH=src:lab/tests:tests/unit python3 -B - <<'PYCIILINEAGE'
+          import unittest
+          loader=unittest.TestLoader()
+          suite=loader.discover('lab/tests',pattern='test_cii_native_lineage_acceptance.py')
+          if loader.errors or suite.countTestCases()!=2: raise SystemExit('CII_LINEAGE_DISCOVERY')
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun!=2 or result.skipped or result.expectedFailures or result.unexpectedSuccesses: raise SystemExit('CII_LINEAGE_FAIL')
+          print('CII_NATIVE_LINEAGE=2/2')
+          PYCIILINEAGE
 
       - name: Comparar Python-Rust P8 R7 / Compare P8 R7 deny-only diagnostics
         run: |
