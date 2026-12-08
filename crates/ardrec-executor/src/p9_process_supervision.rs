@@ -116,8 +116,12 @@ impl Supervisor {
     /// Stable interval of terminal observation; None before terminal state.
     /// A clock error does not change the OS outcome or establish tool duration.
     #[cfg(target_os = "linux")]
-    pub fn clock_observation(&self) -> Option<Result<&crate::timing::supervision::Observation, &'static str>> {
-        self.observed_clock.as_ref().map(|r| r.as_ref().map_err(|e| *e))
+    pub fn clock_observation(
+        &self,
+    ) -> Option<Result<&crate::timing::supervision::Observation, &'static str>> {
+        self.observed_clock
+            .as_ref()
+            .map(|r| r.as_ref().map_err(|e| *e))
     }
 
     fn exited(&mut self, status: ExitStatus) -> Outcome {
@@ -346,8 +350,12 @@ pub mod process_group {
         }
 
         /// Stable terminal interval of the group supervisor, not global cleanup.
-        pub fn clock_observation(&self) -> Option<Result<&crate::timing::supervision::Observation, &'static str>> {
-            self.observed_clock.as_ref().map(|r| r.as_ref().map_err(|e| *e))
+        pub fn clock_observation(
+            &self,
+        ) -> Option<Result<&crate::timing::supervision::Observation, &'static str>> {
+            self.observed_clock
+                .as_ref()
+                .map(|r| r.as_ref().map_err(|e| *e))
         }
 
         /// Observa el líder y controla el plazo monotónico.

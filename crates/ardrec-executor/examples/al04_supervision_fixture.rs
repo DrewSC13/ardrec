@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     io::stdout().flush()?;
     let mut signal = [0u8; 1];
     io::stdin().read_exact(&mut signal)?;
-    if signal != [b'1'] {
+    if signal != *b"1" {
         return Err("fixture handshake rejected".into());
     }
     let child = Command::new(std::env::current_exe()?)

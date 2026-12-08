@@ -226,7 +226,10 @@ fn group_terminal_clock_is_stable_and_non_authoritative() {
     assert_eq!(doc["global_cleanup_accredited"], false);
     assert_eq!(doc["operational_dispatch"], false);
     assert_eq!(supervisor.poll().unwrap(), outcome);
-    assert_eq!(supervisor.clock_observation().unwrap().unwrap(), &observation);
+    assert_eq!(
+        supervisor.clock_observation().unwrap().unwrap(),
+        &observation
+    );
 }
 
 #[test]

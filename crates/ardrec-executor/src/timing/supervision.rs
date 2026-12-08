@@ -69,7 +69,10 @@ fn review(a: Sample, b: Sample) -> Result<Review, &'static str> {
     Ok(Review {
         lower,
         upper,
-        suspension: (elapsed_boot - i128::from(upper), elapsed_boot - i128::from(lower)),
+        suspension: (
+            elapsed_boot - i128::from(upper),
+            elapsed_boot - i128::from(lower),
+        ),
         utc_drift: (drift - uncertainty, drift + uncertainty),
     })
 }
@@ -182,7 +185,12 @@ mod tests {
     use super::*;
 
     fn s(m: u64, b: u64, r: u64, width: u64) -> Sample {
-        Sample { before: m, boot: b, utc: r, after: m + width }
+        Sample {
+            before: m,
+            boot: b,
+            utc: r,
+            after: m + width,
+        }
     }
 
     #[test]
@@ -205,8 +213,20 @@ mod tests {
         let a = s(100, 200, 300, 10);
         assert_eq!(review(a, s(105, 300, 400, 10)), Err("clock_overlap"));
         assert_eq!(review(a, s(200, 199, 400, 10)), Err("boot_regression"));
-        assert_eq!(review(a, s(200, 300, 400, MAX_WIDTH_NS + 1)), Err("sample_too_wide"));
-        assert_eq!(review(a, Sample { after: 199, ..s(200, 300, 400, 10) }), Err("clock_regression"));
+        assert_eq!(
+            review(a, s(200, 300, 400, MAX_WIDTH_NS + 1)),
+            Err("sample_too_wide")
+        );
+        assert_eq!(
+            review(
+                a,
+                Sample {
+                    after: 199,
+                    ..s(200, 300, 400, 10)
+                }
+            ),
+            Err("clock_regression")
+        );
     }
 
     #[test]
@@ -228,11 +248,17 @@ mod tests {
             boot_id: String::new(),
             first: s(100, 200, 300, 10),
         }));
-        assert_eq!(capture.finish("LEADER_EXITED"), Err("boot_identity_changed"));
+        assert_eq!(
+            capture.finish("LEADER_EXITED"),
+            Err("boot_identity_changed")
+        );
     }
 
     #[test]
     fn failed_origin_is_not_promoted() {
-        assert_eq!(Capture(Err("fixture_unavailable")).finish("LEADER_EXITED"), Err("fixture_unavailable"));
+        assert_eq!(
+            Capture(Err("fixture_unavailable")).finish("LEADER_EXITED"),
+            Err("fixture_unavailable")
+        );
     }
 }

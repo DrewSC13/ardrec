@@ -102,11 +102,21 @@ fn local_terminal_clock_is_stable_and_non_authoritative() {
         let doc = observation.document();
         assert_eq!(doc["leader_pid"], supervisor.leader_pid());
         assert_eq!(doc["supervisor_pid"], std::process::id());
-        assert_eq!(doc["terminal_observation"], if mode == "exit" { "LEADER_EXITED" } else { "LEADER_DEADLINE_REAPED" });
+        assert_eq!(
+            doc["terminal_observation"],
+            if mode == "exit" {
+                "LEADER_EXITED"
+            } else {
+                "LEADER_DEADLINE_REAPED"
+            }
+        );
         assert_eq!(doc["tool_duration_accredited"], false);
         assert_eq!(doc["p8"], "NO-GO");
         assert_eq!(supervisor.poll().unwrap(), outcome);
-        assert_eq!(supervisor.clock_observation().unwrap().unwrap(), &observation);
+        assert_eq!(
+            supervisor.clock_observation().unwrap().unwrap(),
+            &observation
+        );
     }
 }
 
