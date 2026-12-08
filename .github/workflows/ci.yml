@@ -43,6 +43,45 @@ jobs:
 
       - name: Verificar empaquetado / Verify packaging
         run: python scripts/verificar_ci.py python
+      - name: CII DEV physical preparation / Preparacion fisica documental
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCII_PHYSICAL_B01'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover(
+              'lab/tests',
+              pattern='test_cii_physical_dev_preflight.py',
+          )
+          expected = {
+              'test_authority_promotion_rejected',
+              'test_changed_pin_rejected',
+              'test_expanded_scope_rejected',
+              'test_pilot_overlap_rejected',
+              'test_source_drift_rejected',
+              'test_valid_documents_remain_blocked',
+              'test_wrong_checkpoint_rejected',
+          }
+          prefix = (
+              'test_cii_physical_dev_preflight.'
+              'PhysicalDevPreflightTests.'
+          )
+          def flatten(items):
+              for item in items:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from flatten(item)
+                  else:
+                      yield item.id()
+          actual = list(flatten(suite))
+          if (loader.errors or len(actual) != 7
+                  or set(actual) != {prefix + x for x in expected}):
+              raise SystemExit('CII_PHYSICAL_B01_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 7
+                  or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses):
+              raise SystemExit('CII_PHYSICAL_B01_FAIL')
+          print('CII_PHYSICAL_B01=7/7')
+          PYCII_PHYSICAL_B01
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'

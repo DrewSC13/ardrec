@@ -363,6 +363,70 @@ def verify_cii_inventory(root, observed):
     return actual
 
 
+
+# CII-DEV-0071-B01: separate physical preparation inventory.
+# Documentary verification only; never physical acceptance.
+PHYSICAL_DEV_B01_SOURCE_SHA256 = {
+    'src/ardrec/coordination/physical_dev_preflight.py':
+        '850e349886c3c7d575ccc1f16a6a24167a2d228935864adb12472f5e186db040',
+    'lab/tests/test_cii_physical_dev_preflight.py':
+        '42014be4e8d1de687325fb53db725abbe2010c0235959a585426f6ea5e1dee6b',
+}
+
+PHYSICAL_DEV_B01_METHODS = frozenset((
+    'test_authority_promotion_rejected',
+    'test_changed_pin_rejected',
+    'test_expanded_scope_rejected',
+    'test_pilot_overlap_rejected',
+    'test_source_drift_rejected',
+    'test_valid_documents_remain_blocked',
+    'test_wrong_checkpoint_rejected',
+))
+
+
+def verify_physical_dev_b01(root):
+    import ast
+
+    for path, digest in PHYSICAL_DEV_B01_SOURCE_SHA256.items():
+        raw = relative(root, path).read_bytes()
+        require(
+            hashlib.sha256(raw).hexdigest() == digest,
+            'Fuente DEV B01 modificada: ' + path,
+        )
+
+    path = relative(
+        root, 'lab/tests/test_cii_physical_dev_preflight.py'
+    )
+
+    tree = ast.parse(path.read_bytes())
+
+    classes = [
+        node for node in tree.body
+        if isinstance(node, ast.ClassDef)
+    ]
+
+    require(
+        len(classes) == 1
+        and classes[0].name == 'PhysicalDevPreflightTests',
+        'Clase de pruebas DEV B01 alterada',
+    )
+
+    methods = [
+        node.name
+        for node in classes[0].body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name.startswith('test_')
+    ]
+
+    require(
+        len(methods) == 7
+        and set(methods) == PHYSICAL_DEV_B01_METHODS,
+        'Inventario DEV B01 incompleto o alterado',
+    )
+
+    return len(methods)
+
+
 def reviewed_source_digest(path, historical_digest):
     # AL-06-0068-R1: exact reviewed successors; preserve the R26 historical registry.
     if path == 'src/ardrec/reconciliation.py':
@@ -1006,6 +1070,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     require(len(E3_7_TEST_IDS) == 66 and e37_observed == sorted(E3_7_TEST_IDS),
             "Metodos E3.7 ausentes, nuevos o renombrados")
     cii_observed = verify_cii_inventory(root, observed)
+    physical_dev_b01_count = verify_physical_dev_b01(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1099,6 +1164,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'cii_current_archive_sha256':cii_successor_digest(R287_ARCHIVE_PATH, R287_ARCHIVE_CURRENT_SHA256),
             'cii_reviewed_source_successors':len(CII_SOURCE_SUCCESSORS),
             'cii_python_methods':len(cii_observed),
+            'physical_dev_b01_methods':physical_dev_b01_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',
