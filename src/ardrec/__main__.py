@@ -61,6 +61,7 @@ COMANDOS:
   autoridad  Autorización prospectiva y revocación monousuario DEV
   f4-bundle  Construcción y verificación del bundle externo R189-F4
   live       Observabilidad fisica de solo lectura
+  observabilidad  R36.2 retenida y MODELO (texto/JSON/curses; sin despacho)
   dev        Ciclo nativo DEV y recuperacion (sin despacho)
   consulta-nativa  A10 de estado DEV retenido y fijado (sin despacho)
   caso       Archivo y reproduccion documental
@@ -82,6 +83,7 @@ AYUDA:
   python -m ardrec identidad --help
   python -m ardrec autoridad --help
   python -m ardrec live --help
+  python -m ardrec observabilidad --help
   python -m ardrec dev --help
   python -m ardrec caso --help
   python -m ardrec familias --help
@@ -141,6 +143,9 @@ ALCANCE:
     if argv and argv[0] == 'caso':
         from ardrec.coordination.r166_case_archive_cli import main as case_main
         return case_main(argv[1:])
+    if argv and argv[0] == 'observabilidad':
+        from ardrec.coordination.r36_product_cli import main as observation_main
+        return observation_main(argv[1:])
     if argv and argv[0] == 'live':
         from ardrec.coordination.r119_live_inspection import main as live_main
         return live_main(argv[1:])

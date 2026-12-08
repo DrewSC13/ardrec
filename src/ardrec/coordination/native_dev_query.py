@@ -1217,9 +1217,22 @@ def export_query(root,bundle_path,expected,destination,*,prepared=None,include_d
     return report
 
 
-def archive_model_batch(root, bundle_path, expected, model_input, destination, *, expected_commit=None):
-    """Explicit model archive operation; ordinary query remains read-only."""
+def archive_model_batch(root, bundle_path, expected, model_input, destination, *, expected_commit=None,
+                        planned_commit=None, plan_only=False):
+    """Plan, commit or recover a retained mathematical batch; never native HEAD.
+
+    A plan supplies an externally recordable commit pin before any archive write.
+    A pinned installation rejects source drift before creating the archive.
+    """
     from ardrec.coordination import integrated_analytical_cycle as cycle
+    need(type(plan_only) is bool and not (plan_only and
+         (expected_commit is not None or planned_commit is not None))
+         and not (expected_commit is not None and planned_commit is not None),
+         'A10_MODEL_TRANSACTION_MODE')
+    if planned_commit is not None:
+        pin(planned_commit)
+    if expected_commit is not None:
+        pin(expected_commit)
     root = private_dir(root)
     destination = Path(destination)
     parent = private_dir(destination.parent)
@@ -1244,10 +1257,25 @@ def archive_model_batch(root, bundle_path, expected, model_input, destination, *
         need(scan(root) == bundle['files'] and read_private(bundle_path, 2*1024*1024) == raw
              and digest(model_input[0]) == model_input[1], 'A10_MODEL_BATCH_SOURCE_DRIFT')
     verify_sources()
+    _, body, commit = cycle.plan_model_batch(context, inputs)
+    verify_sources()
+    need(body['operational_publication'] is False and body['confirmed_rf'] is None
+         and body['published_generation'] is None and body['physical_attempts'] == 0
+         and body['p8'] == 'NO-GO', 'A10_MODEL_TRANSACTION_BOUNDARY')
+    if plan_only:
+        return {'schema':'ardrec-a10-model-transaction-plan-1',
+                'expected_commit_sha256':commit, 'commit_body':body,
+                'archive_written':False, 'operational_publication':False,
+                'confirmed_rf':None, 'p8':'NO-GO'}
+    selected_pin = expected_commit if expected_commit is not None else planned_commit
+    if selected_pin is not None:
+        need(commit == selected_pin, 'A10_MODEL_TRANSACTION_PIN')
     if expected_commit is None:
-        result = cycle.persist_model_batch(destination, context, inputs, before_commit=verify_sources)
+        result = cycle.persist_model_batch(destination, context, inputs, before_commit=verify_sources,
+                                           expected_commit=commit)
     else:
-        result = cycle.recover_model_batch(destination, context, inputs, pin(expected_commit))
+        result = cycle.recover_model_batch(destination, context, inputs, expected_commit)
+    need(result == {**body, 'sha256':commit}, 'A10_MODEL_TRANSACTION_READBACK')
     verify_sources()
     return result
 
@@ -1565,11 +1593,13 @@ def main(argv=None):
     mode=ap.add_mutually_exclusive_group(required=True);mode.add_argument('--json',action='store_true');mode.add_argument('--texto',action='store_true');mode.add_argument('--tui',action='store_true')
     mode.add_argument('--exportar',type=Path,help='archivo JSON nuevo en directorio privado separado')
     mode.add_argument('--preparacion',action='store_true',help='preparacion documental, sin reserva ni despacho')
+    mode.add_argument('--planificar-modelo',type=Path,help='calcular huella de commit MODELO sin escribir el archivo')
     mode.add_argument('--archivar-modelo',type=Path,help='commit atomico de trayectorias hipoteticas; no HEAD operativo')
     mode.add_argument('--recuperar-modelo',type=Path,help='recuperacion por huella externa de commit matematico')
     mode.add_argument('--avanzar-recuperacion',type=Path,help='detencion DEV por presupuesto agotado en copia sucesora privada; no despacho')
     ap.add_argument('--checkpoint-sha256')
     ap.add_argument('--recibo-modelo-sha256')
+    ap.add_argument('--commit-previsto-sha256',help='huella externa prevista antes de archivar MODELO')
     ap.add_argument('--analisis',action='store_true',help='envolvente matematica condicional, nunca Rf confirmado')
     ap.add_argument('--historial',action='store_true',help='historia analitica desde generaciones inmutables; sin despacho')
     ap.add_argument('--ciclo-analitico',action='store_true',help='replay integrado de solo lectura, incluidos bloqueos recuperables; no despacho')
@@ -1590,6 +1620,7 @@ def main(argv=None):
         need(bound_input is None or (a.ciclo_analitico and prepared is None and model_input is None and
              (a.json or a.texto or a.tui or a.exportar is not None)), 'A10_BOUND_MODE')
         need(not a.ciclo_analitico or not a.preparacion, 'A10_CYCLE_MODE')
+        need(a.commit_previsto_sha256 is None or a.archivar_modelo is not None,'A10_MODEL_PLANNED_PIN_ARGUMENT')
         need((a.recibo_modelo_sha256 is not None) == (a.recuperar_modelo is not None), 'A10_MODEL_BATCH_PIN_ARGUMENT')
         need((a.checkpoint_sha256 is not None) == (a.avanzar_recuperacion is not None), 'A10_RECOVERY_PIN_ARGUMENT')
         need((a.incorporacion_revisada is None)==(a.incorporacion_revisada_sha256 is None), 'A10_RESULT_ARGUMENTS')
@@ -1610,14 +1641,16 @@ def main(argv=None):
             need(prepared is not None and all(x is None for x in (a.root,a.bundle,a.sha256)) and not a.analisis and not a.decision and not a.historial and model_input is None,'A10_PREPARATION_ARGUMENTS')
             print(canonical(preparation(prepared)).decode('utf-8'));return 0
         need(all(x is not None for x in (a.root,a.bundle,a.sha256)),'A10_QUERY_ARGUMENTS')
-        archive_mode = a.archivar_modelo is not None or a.recuperar_modelo is not None
+        archive_mode = any(x is not None for x in (a.planificar_modelo,a.archivar_modelo,a.recuperar_modelo))
         if archive_mode:
             need(prepared is None and not (a.decision or a.historial or a.analisis or a.ciclo_analitico), 'A10_MODEL_BATCH_MODE')
             if a.hipotesis is not None:
-                destination = (a.archivar_modelo or a.recuperar_modelo).resolve()
+                destination = (a.planificar_modelo or a.archivar_modelo or a.recuperar_modelo).resolve()
                 need(not a.hipotesis.resolve().is_relative_to(destination), 'A10_MODEL_ARCHIVE_PATH')
             receipt = archive_model_batch(a.root,a.bundle,a.sha256,model_input,
-                a.archivar_modelo or a.recuperar_modelo, expected_commit=a.recibo_modelo_sha256)
+                a.planificar_modelo or a.archivar_modelo or a.recuperar_modelo,
+                expected_commit=a.recibo_modelo_sha256, planned_commit=a.commit_previsto_sha256,
+                plan_only=a.planificar_modelo is not None)
             print(canonical(receipt).decode('ascii'));return 0
         if a.exportar is not None:
             r=export_query(a.root,a.bundle,a.sha256,a.exportar,prepared=prepared,include_decision=a.decision,model_input=model_input,include_history=a.historial,include_cycle=a.ciclo_analitico,bound_input=bound_input)

@@ -637,8 +637,9 @@ def plan_model_batch(context, inputs):
     return plans, body, commit
 
 
-def persist_model_batch(archive_path, context, inputs, *, before_commit=None):
+def persist_model_batch(archive_path, context, inputs, *, before_commit=None, expected_commit=None):
     plans, body, commit = plan_model_batch(context, inputs)
+    require(expected_commit is None or commit == expected_commit, 'MODEL_BATCH_EXPECTED_PIN')
     try:
         archive = AnalyticalArchive(archive_path, create=True)
     except FileExistsError:
