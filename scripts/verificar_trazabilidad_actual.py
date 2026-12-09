@@ -568,6 +568,24 @@ def verify_d05c8(root):
     return len(names)
 
 
+# D05-C9: retained native A3/A4/A5 refusal chain.
+D05C9_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_native_gate.py': '654af1f83c439e9497e605b4027bbfb2ea7a398f4047d0d8aa66d3f60ca4de0f', 'lab/tests/test_cii_d05c_native_gate.py': 'be065f239bf0030caabb7102438d7c9fa08fdca5993440a139fb93f21df7c652'}
+D05C9_METHODS = frozenset(('test_contract_pin', 'test_native_chain', 'test_no_grant_promotion', 'test_no_priority_invented', 'test_state_drift', 'test_unexpected_acceptance', 'test_view_pin', 'test_wrong_native_refusal'))
+
+
+def verify_d05c9(root):
+    import ast
+    for path, expected in D05C9_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C9 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_native_gate.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CNativeGateTests']
+    require(len(classes) == 1, 'Clase D05-C9 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C9_METHODS) and set(names) == D05C9_METHODS, 'Inventario D05-C9 alterado')
+    return len(names)
+
+
 def verify_physical_dev_b04(root):
     import ast
 
@@ -1265,6 +1283,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     d05c5_count = verify_d05c5(root)
     d05c7_count = verify_d05c7(root)
     d05c8_count = verify_d05c8(root)
+    d05c9_count = verify_d05c9(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1367,6 +1386,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'd05c5_typed_successor_methods':d05c5_count,
             'd05c7_scope_contract_methods':d05c7_count,
             'd05c8_host_observation_methods':d05c8_count,
+            'd05c9_native_gate_methods':d05c9_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',

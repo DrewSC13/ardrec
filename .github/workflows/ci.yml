@@ -238,6 +238,21 @@ jobs:
               raise SystemExit('CII_D05C8_TESTS_FAIL')
           print('CII_D05C8_MODEL=8/8')
           PYCIID05C8
+      - name: CII D05-C9 guardas nativas / Native gates
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C9'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_native_gate.D05CNativeGateTests')
+          expected = ('test_contract_pin', 'test_native_chain', 'test_no_grant_promotion', 'test_no_priority_invented', 'test_state_drift', 'test_unexpected_acceptance', 'test_view_pin', 'test_wrong_native_refusal')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C9_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != len(expected) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C9_TESTS_FAIL')
+          print('CII_D05C9_MODEL=8/8')
+          PYCIID05C9
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
