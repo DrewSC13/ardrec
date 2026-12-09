@@ -557,6 +557,11 @@ D05C5_METHODS = frozenset(('test_cross_context_rejected', 'test_drift_rejected',
 def verify_d05c5(root):
     import ast
     for path, expected in D05C5_SOURCE_SHA256.items():
+        if path == 'crates/ardrec-executor/examples/d05c_typed_preparation.rs':
+            require(expected == 'b381514ed6344f4f09579cf3e0c68c68141735bd2ac6a927d7ffbb90d7b4a8d9',
+                    'Huella historica D05-C5 alterada: ' + path)
+            # CII-DEV-0086-R02: rustfmt 1.98.1, reviewed formatting-only successor.
+            expected = '7d3d46d3ab0c47de43a86b95de04125e3d6491504e278bc0727fc37d0bcaa539'
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
                 'Fuente D05-C5 alterada: ' + path)
     tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_typed_successor.py').read_bytes())

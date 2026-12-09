@@ -1,7 +1,9 @@
 //! ES: almacenamiento nativo de descriptores no ejecutables D05-C.
 //! EN: native storage of non-executable D05-C descriptors.
 //! No request, authority, executable invocation, or journal event.
-use ardrec_executor::receipt_material::{MAX_CONTENT_BYTES, PrivateMaterialStore, content_reference};
+use ardrec_executor::receipt_material::{
+    MAX_CONTENT_BYTES, PrivateMaterialStore, content_reference,
+};
 use serde_json::{Value, json};
 use std::{
     error::Error,
@@ -13,7 +15,9 @@ fn verify(raw: &[u8], expected: &str, configuration: &str) -> Result<(), Box<dyn
     if raw.is_empty()
         || content_reference(raw).as_deref() != Some(expected)
         || configuration.len() != 64
-        || !configuration.bytes().all(|x| x.is_ascii_digit() || (b'a'..=b'f').contains(&x))
+        || !configuration
+            .bytes()
+            .all(|x| x.is_ascii_digit() || (b'a'..=b'f').contains(&x))
     {
         return Err("invalid content identity".into());
     }
@@ -35,7 +39,15 @@ fn verify(raw: &[u8], expected: &str, configuration: &str) -> Result<(), Box<dyn
                 || !matches!(doc["protocol"].as_str(), Some("ssh" | "ftp" | "smb"))
                 || !matches!(
                     doc["slot"].as_str(),
-                    Some("authorization_ref" | "target_ref" | "session_ref" | "resource_ref" | "fixture_digest_ref" | "data_channel_ref" | "share_ref")
+                    Some(
+                        "authorization_ref"
+                            | "target_ref"
+                            | "session_ref"
+                            | "resource_ref"
+                            | "fixture_digest_ref"
+                            | "data_channel_ref"
+                            | "share_ref"
+                    )
                 )
             {
                 return Err("intent descriptor scope".into());
@@ -43,8 +55,16 @@ fn verify(raw: &[u8], expected: &str, configuration: &str) -> Result<(), Box<dyn
         }
         _ => return Err("unsupported descriptor".into()),
     }
-    for key in ["operational_authority", "dispatch_allowed", "runtime_parameters_verified", "physical_observation"] {
-        if doc.get(key).is_some_and(|value| value != &Value::Bool(false)) {
+    for key in [
+        "operational_authority",
+        "dispatch_allowed",
+        "runtime_parameters_verified",
+        "physical_observation",
+    ] {
+        if doc
+            .get(key)
+            .is_some_and(|value| value != &Value::Bool(false))
+        {
             return Err("descriptor authority promotion".into());
         }
     }
@@ -61,11 +81,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let expected = args[2].to_str().ok_or("invalid reference")?;
     let configuration = args[3].to_str().ok_or("invalid configuration")?;
     let mut raw = Vec::new();
-    io::stdin().take((MAX_CONTENT_BYTES + 1) as u64).read_to_end(&mut raw)?;
+    io::stdin()
+        .take((MAX_CONTENT_BYTES + 1) as u64)
+        .read_to_end(&mut raw)?;
     verify(&raw, expected, configuration)?;
     let store = PrivateMaterialStore::open(&supports, &parameters)?;
     store.put_declared_parameters(expected, &raw)?;
-    println!("{}", json!({"schema":"ardrec-d05c-retained-descriptor-receipt-v1","reference":expected,"bytes":raw.len(),"configuration_sha256":configuration}));
+    println!(
+        "{}",
+        json!({"schema":"ardrec-d05c-retained-descriptor-receipt-v1","reference":expected,"bytes":raw.len(),"configuration_sha256":configuration})
+    );
     Ok(())
 }
 
