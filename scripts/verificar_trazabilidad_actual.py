@@ -350,7 +350,11 @@ def cii_successor_digest(path, previous):
     if revision is None:
         return previous
     require(previous == revision[0], 'Huella predecesora CII alterada: ' + path)
-    return revision[1]
+    current = revision[1]
+    if path == 'src/ardrec/persistence/__init__.py':
+        require(current == '3bdbf411dcbc59cafc4f96093cfd3bb3a1c0385d2489f741d42e6cdbd58d4ac2', 'Huella CP36 de persistencia alterada')
+        current = 'cfdf58aee585e8732d9fd6b0af442ade019d856d15b0e50bc61e73152f9cac10'  # CII-DEV-0087 prepared genesis successor
+    return current
 
 
 def verify_cii_inventory(root, observed):
@@ -486,6 +490,12 @@ CP36_SESSION_METHODS = ('test_cli_explicit_route', 'test_cross_identity_rejected
 def verify_cp36_session(root):
     import ast
     for path, expected in CP36_SESSION_SHA256.items():
+        if path == 'src/ardrec/coordination/cp36_session.py':
+            require(expected == '635b69bd33805935f4ba5f0f5653d9dc99675a26feb3a952ced39699685b3371', 'Huella CP36 historica alterada')
+            expected = 'dbe29236d1ca1e5cb76c831e094a50c94d1b12bb7f69e27dd921f854425d14ac'
+            # 0087-B: native readback route; preserve the reviewed 0087-A predecessor.
+            require(expected == 'dbe29236d1ca1e5cb76c831e094a50c94d1b12bb7f69e27dd921f854425d14ac', 'Huella genesis CP36 alterada')
+            expected = '2a90935e696015418d9048ffde3125dba2dec2dce4c647452a6706cdcc25b117'
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
                 'Fuente sesion CP36 alterada: ' + path)
     tree = ast.parse(relative(root, 'lab/tests/test_cii_cp36_session.py').read_bytes())
@@ -496,9 +506,58 @@ def verify_cp36_session(root):
     return len(methods)
 
 
+# CII-DEV-0087: prepared native genesis; no operational authority.
+PREPARED_GENESIS_TEST_SHA256 = 'b3215adbb78547ccfcd38186e075d6df7ba151a5f27e27f88f913f61d5338ad8'
+PREPARED_GENESIS_METHODS = ('test_existing_store_not_replaced', 'test_genesis_and_recovery', 'test_interruption_after_head_recoverable', 'test_legacy_genesis_unchanged', 'test_no_native_reservation', 'test_no_publication', 'test_reject_pin_before_creation', 'test_reject_promoted_authority', 'test_session_materializes_and_does_not_repeat', 'test_session_refuses_changed_state')
+
+
+def verify_prepared_genesis(root):
+    import ast
+    raw = relative(root, 'lab/tests/test_cii_prepared_genesis.py').read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == PREPARED_GENESIS_TEST_SHA256, 'Fuente genesis preparada alterada')
+    classes = [n for n in ast.parse(raw).body if isinstance(n, ast.ClassDef) and n.name == 'PreparedGenesisTests']
+    require(len(classes) == 1, 'Clase genesis preparada alterada')
+    observed = tuple(sorted(n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')))
+    require(observed == PREPARED_GENESIS_METHODS, 'Inventario genesis preparado alterado')
+    return len(observed)
+
+
+# 0087-B resource lifecycle and native genesis readback: MODEL only.
+CP36_RUNTIME_SHA256 = {'src/ardrec/coordination/cp36_resource_lifecycle.py': '1ddd97dfcb308915023d7e24c4807998df9af191b832861a3fda8e6794a5a011', 'src/ardrec/coordination/cp36_genesis_readback.py': '3e5e69c0284c6db566405bb196cffc3b5246fdbfd335c900472245b976bab7be', 'lab/tests/test_cii_cp36_runtime_components.py': '5b4fa62d0574698985ee5e7c651d22622a72ff70f4168af1f75174084b55b0bd', 'docs/development/cp36-runtime-components.md': '9310dafe9670372bdbb0d6c10c8ea3c5f5e454059a58a1c3224d27864355db99'}
+CP36_RUNTIME_METHODS = {'ResourceLifecycleTests': ('test_ambiguous_create_cleanup', 'test_cancel_before_start', 'test_exclusive_lab_lock', 'test_forced_close_not_success', 'test_invalid_overlay_path', 'test_journal_tamper_rejected', 'test_network_rejected', 'test_no_restart_after_success', 'test_normal_sequence', 'test_other_disk_rejected', 'test_recover_absent_without_retry', 'test_retained_transform_preserves_boot', 'test_wrong_identity_never_destroyed'), 'GenesisReadbackTests': ('test_cli_reopen_does_not_materialize', 'test_independent_head_pin_rejected', 'test_independent_report_pin_rejected', 'test_monitor_projects_native_head', 'test_native_reopen_preserves_head')}
+
+
+def verify_cp36_runtime(root):
+    import ast
+    for path, expected in CP36_RUNTIME_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected, 'Fuente runtime CP36 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_cp36_runtime_components.py').read_bytes())
+    actual = {n.name: tuple(sorted(x.name for x in n.body if isinstance(x, ast.FunctionDef) and x.name.startswith('test_')))
+              for n in tree.body if isinstance(n, ast.ClassDef) and n.name in CP36_RUNTIME_METHODS}
+    require(actual == CP36_RUNTIME_METHODS, 'Inventario runtime CP36 alterado')
+    return sum(len(x) for x in actual.values())
+
+
 # R36 retained monitoring successor; code-only, not physical acceptance.
 R36_MONITOR_SOURCE_SHA256 = {'src/ardrec/coordination/r36_retained_monitor.py': 'c25adba5a360dba5395a117535676153966eacc62151f9ed370dae8139a05c58', 'lab/tests/test_cii_r36_retained_monitor.py': '435d6894c2247f7956403b4b106ef1f48118aaca66d26607d64aa0e81e787641'}
 R36_MONITOR_METHODS = {'FooterTests': ('test_all_original_shortcuts_wrap_without_clipping', 'test_follow_footer_persists_in_every_tab_and_search', 'test_help_uses_the_same_control_inventory'), 'ModelTests': ('test_cursor_prefix_replacement', 'test_cursor_suffix_and_no_duplicates', 'test_cursor_truncation', 'test_missing_finish', 'test_raw_tamper', 'test_reject_component_seal', 'test_reject_confirmed_rf_claim', 'test_reject_operational_claim', 'test_reject_symlink', 'test_reject_wrong_bundle', 'test_reopen_byte_exact_without_query'), 'MonitorTests': ('test_cli_routes_original_tui', 'test_incremental_native_events', 'test_native_report_reopened_and_projected', 'test_original_tui_events_report_and_exit', 'test_pending_and_no_authority', 'test_report_failure_does_not_promote', 'test_report_pin_pair_required', 'test_snapshot_is_copy', 'test_stale_is_not_current', 'test_truncated_history_hides_unverified_events', 'test_worker_does_not_block_snapshot')}
+
+
+# 0087-C: real signing producer; tests with disposable encrypted keys.
+CP36_ISSUER_SHA256 = {'src/ardrec/coordination/cp36_scope_issuer.py': 'feb5d91edd9b220c72592e7d3c288b6dc0fa5d4b6ff4b991ee7c4cc74a58cd3f', 'lab/tests/test_cii_cp36_scope_issuer.py': '935b9523b34365a1b219a9edd681447babde1d6fa82988219c78343a04471be4', 'docs/development/cp36-scope-issuer.md': '951fae14c074ee0e3c64b8f46e056c1e722dd77e36ee42ce36eea8ae60a5db9c'}
+CP36_ISSUER_METHODS = ('test_all_three_native_case_bindings', 'test_clock_rollback_refused', 'test_closed_signer_refused', 'test_expired_scope_cannot_renew', 'test_no_reissue', 'test_old_external_head_rejected', 'test_renewal_is_native_chain_extension', 'test_signature_role_rejected', 'test_stale_current_is_refused', 'test_tampered_snapshot_rejected', 'test_terminal_revocation', 'test_wrong_case_rejected', 'test_wrong_passphrase')
+
+
+def verify_cp36_issuer(root):
+    import ast
+    for path, expected in CP36_ISSUER_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected, 'Fuente emisor CP36 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_cp36_scope_issuer.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'ScopeIssuerTests']
+    require(len(classes) == 1, 'Clase emisor CP36 alterada')
+    actual = tuple(sorted(n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')))
+    require(actual == CP36_ISSUER_METHODS, 'Inventario emisor CP36 alterado')
+    return len(actual)
 
 
 def verify_r36_monitor(root):
@@ -1356,6 +1415,9 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     d05c_view_count = verify_d05c_view(root)
     r36_monitor_count = verify_r36_monitor(root)
     cp36_session_count = verify_cp36_session(root)
+    prepared_genesis_count = verify_prepared_genesis(root)
+    cp36_runtime_count = verify_cp36_runtime(root)
+    cp36_issuer_count = verify_cp36_issuer(root)
     d05c2_count = verify_d05c2(root)
     d05c4_count = verify_d05c4(root)
     d05c5_count = verify_d05c5(root)
@@ -1463,6 +1525,9 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'd05c_prepared_view_methods':d05c_view_count,
             'r36_retained_monitor_methods':r36_monitor_count,
             'cp36_session_model_methods':cp36_session_count,
+            'prepared_genesis_model_methods':prepared_genesis_count,
+            'cp36_runtime_model_methods':cp36_runtime_count,
+            'cp36_scope_issuer_model_methods':cp36_issuer_count,
             'd05c2_successor_preview_methods':d05c2_count,
             'd05c4_review_binding_methods':d05c4_count,
             'd05c5_typed_successor_methods':d05c5_count,

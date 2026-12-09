@@ -13,7 +13,7 @@ import uuid
 from ardrec.messages import decode_message, encode_message
 from ardrec.state import (
     ConfirmedState, GlobalState, Incorporation, InvocationPhase, PUBLISHABLE,
-    Truth, Transition, finish_invocation, mark_uncertain, record_report, reserve_attempt,
+    Truth, Transition, ServicePhase, finish_invocation, mark_uncertain, record_report, reserve_attempt,
     transition_service,
 )
 from .codec import (
@@ -31,7 +31,8 @@ INITIALIZATIONS = {"initialize", "initialize_analytical_v1", "initialize_analyti
 PUBLICATIONS = {"publish", "publish_analytical_v1", "publish_analytical_counters_v1"}
 COUNTER_OPERATIONS = {"initialize_analytical_counters_v1", "publish_analytical_counters_v1"}
 SEMANTIC_OPERATIONS = {"initialize_analytical_semantics_v1", "publish_analytical_semantics_v1"}
-INITIALIZATIONS |= {"initialize_analytical_semantics_v1"}
+PREPARED_INITIALIZATION = "initialize_prepared_v1"
+INITIALIZATIONS |= {"initialize_analytical_semantics_v1", PREPARED_INITIALIZATION}
 PUBLICATIONS |= {"publish_analytical_semantics_v1"}
 COUNTER_OPERATIONS |= SEMANTIC_OPERATIONS
 ANALYTICAL_OPERATIONS = {"initialize_analytical_v1", "publish_analytical_v1"} | COUNTER_OPERATIONS
@@ -137,6 +138,19 @@ def _initial(state):
     return replace(state, authority=Truth.VERDADERO)
 
 
+def _prepared_initial(state, expected_state_sha256):
+    """A distinct genesis; neither an effective grant nor an A9 publication."""
+    _hash(expected_state_sha256)
+    require(type(state) is GlobalState and state.authority is Truth.FALSO
+            and state.confirmed.generation == 0 and not state.confirmed.incorporated_events
+            and state.services == state.confirmed.services and not state.attempts
+            and not state.simulation and state.invocation is InvocationPhase.EN_CURSO
+            and all(s.phase is ServicePhase.PREPARADO and not s.local_trace for s in state.services),
+            "prepared_initial_state_invalid")
+    require(digest(canonical(pack(state))) == expected_state_sha256, "prepared_state_pin_mismatch")
+    return state
+
+
 def _publish(state, expected_generation, reference, event):
     _index(expected_generation)
     _id(reference)
@@ -172,6 +186,10 @@ def _publish(state, expected_generation, reference, event):
 
 def _reduce(state, operation, args):
     require(type(operation) is str and type(args) is dict, "operation_invalid")
+    if operation == PREPARED_INITIALIZATION:
+        exact_fields(args, ("state", "state_sha256"))
+        require(state is None, "duplicate_initialization")
+        return _prepared_initial(args["state"], args["state_sha256"])
     if operation in INITIALIZATIONS:
         exact_fields(args, _argument_fields(operation, ("state",)))
         if operation in SEMANTIC_OPERATIONS:
@@ -181,6 +199,9 @@ def _reduce(state, operation, args):
         require(state is None, "duplicate_initialization")
         return _initial(args["state"])
     require(state is not None, "initialization_missing")
+    # The historical genesis produces VERDADERO. A prepared genesis remains
+    # non-authorizing until a separately reviewed, versioned grant operation exists.
+    require(state.authority is Truth.VERDADERO, "prepared_store_read_only")
     if operation in {"reconcile_query_v1", "reconcile_reply_v1"}:
         from ardrec.reconciliation import reduce_record
         return reduce_record(state, operation, args)
@@ -321,6 +342,23 @@ class DurableStore:
                     operation = "initialize_analytical_semantics_v1"
                     args["semantic_source_sha256"] = semantic[1]
             self._commit(operation, args)
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    @classmethod
+    def create_prepared(cls, path, initial, *, expected_state_sha256, fault=None):
+        """Create a native durable generation zero without promoting authority.
+
+        No grant, reservation, analytical publication, or network operation.
+        The initial state must be independently pinned by the caller.
+        """
+        initial = _prepared_initial(initial, expected_state_sha256)
+        self = cls._session(path, initial.confirmed.record_id,
+                            initial.confirmed.configuration_sha256, True, fault, None, None)
+        try:
+            self._commit(PREPARED_INITIALIZATION, {"state": initial, "state_sha256": expected_state_sha256})
             return self
         except BaseException:
             self.close()
@@ -864,6 +902,8 @@ class DurableStore:
             return "TEMPORAL_REVIEW_REQUIRED"
         if state.invocation is not InvocationPhase.EN_CURSO:
             return "INVOCATION_ENDED"
+        if state.authority is not Truth.VERDADERO:
+            return "AWAITING_AUTHORITY"
         if any(entry["reply"] is None for entry in self._queries.values()):
             return "RECONCILE_QUERY_INCOMPLETE"
         pending = [a for a in state.attempts if a.pending]
