@@ -363,6 +363,350 @@ def verify_cii_inventory(root, observed):
     return actual
 
 
+
+# CII-DEV-0071-B01: separate physical preparation inventory.
+# Documentary verification only; never physical acceptance.
+PHYSICAL_DEV_B01_SOURCE_SHA256 = {
+    'src/ardrec/coordination/physical_dev_preflight.py':
+        '850e349886c3c7d575ccc1f16a6a24167a2d228935864adb12472f5e186db040',
+    'lab/tests/test_cii_physical_dev_preflight.py':
+        '42014be4e8d1de687325fb53db725abbe2010c0235959a585426f6ea5e1dee6b',
+}
+
+PHYSICAL_DEV_B01_METHODS = frozenset((
+    'test_authority_promotion_rejected',
+    'test_changed_pin_rejected',
+    'test_expanded_scope_rejected',
+    'test_pilot_overlap_rejected',
+    'test_source_drift_rejected',
+    'test_valid_documents_remain_blocked',
+    'test_wrong_checkpoint_rejected',
+))
+
+
+
+def verify_physical_dev_d02(root):
+    """Reviewed D02 preparation extension; not system or experimental acceptance."""
+    import ast
+    pins = {'crates/ardrec-executor/examples/physical_dev_preparation.rs': 'ccb522558baa27b49012dafd237130c7d0fc865442950d930fd61b26c5c5a7fa', 'lab/tests/test_cii_physical_dev_successor.py': '0e4f333a6985e9b88be89ba36bc224fdc4238bbe83f8bce472b6b04faf913804', 'src/ardrec/coordination/physical_dev_successor.py': 'e9311c6262e5ddaa55d65043775398b10b865a13c2a833682e8f237d62a3114e'}
+    expected = ['test_authority_promotion_rejected', 'test_boolean_integer_confusion_rejected', 'test_boundary_valid', 'test_budget_promotion_rejected', 'test_endpoint_cross_segment_rejected', 'test_endpoint_valid', 'test_missing_boundary_rejected', 'test_native_guard_remains_blocked']
+    for path, digest in pins.items():
+        require(
+            hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == digest,
+            "Fuente D02 modificada: " + path,
+        )
+    source = relative(root, 'lab/tests/test_cii_physical_dev_successor.py')
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    classes = [node for node in tree.body
+               if isinstance(node, ast.ClassDef)
+               and node.name == 'PhysicalDevSuccessorTests']
+    require(len(classes) == 1, 'Clase D02 incorrecta')
+    methods = sorted(node.name for node in classes[0].body
+                     if isinstance(node, ast.FunctionDef)
+                     and node.name.startswith('test_'))
+    require(methods == expected and len(methods) == 8,
+            'Metodos D02 ausentes, nuevos o renombrados')
+    return len(methods)
+
+
+def verify_physical_dev_b01(root):
+    import ast
+
+    for path, digest in PHYSICAL_DEV_B01_SOURCE_SHA256.items():
+        raw = relative(root, path).read_bytes()
+        require(
+            hashlib.sha256(raw).hexdigest() == digest,
+            'Fuente DEV B01 modificada: ' + path,
+        )
+
+    path = relative(
+        root, 'lab/tests/test_cii_physical_dev_preflight.py'
+    )
+
+    tree = ast.parse(path.read_bytes())
+
+    classes = [
+        node for node in tree.body
+        if isinstance(node, ast.ClassDef)
+    ]
+
+    require(
+        len(classes) == 1
+        and classes[0].name == 'PhysicalDevPreflightTests',
+        'Clase de pruebas DEV B01 alterada',
+    )
+
+    methods = [
+        node.name
+        for node in classes[0].body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name.startswith('test_')
+    ]
+
+    require(
+        len(methods) == 7
+        and set(methods) == PHYSICAL_DEV_B01_METHODS,
+        'Inventario DEV B01 incompleto o alterado',
+    )
+
+    return len(methods)
+
+
+
+# CII-DEV-0071-B04: offline characterization inventory.
+# Not effective service characterization or physical acceptance.
+PHYSICAL_DEV_B04_SOURCE_SHA256 = {'src/ardrec/coordination/physical_dev_characterization.py': '70379d82c6978b66e3cd0562f7117ab46e1f31c3a1a9db4ccffb2a20d00b3820', 'lab/tests/test_cii_physical_dev_characterization.py': '7e3a251482d90ef7d5e55096aa24073cab6e26d4863ffbb3ddf0f61d34ce1554'}
+
+PHYSICAL_DEV_B04_METHODS = frozenset(('test_authority_promotion_rejected', 'test_bound_inputs_without_numeric_promotion', 'test_common_database_contradiction_rejected', 'test_disk_identity_reuse_rejected', 'test_missing_client_rejected', 'test_missing_server_rejected', 'test_runtime_promotion_rejected'))
+
+
+# D05-C1: native prepared product view; no operational acceptance.
+D05C_VIEW_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_prepared_view.py': '9c4fc025d19264794cace9c0ab746fdf95141e2b4d0efa280e618d10cdb0d2da', 'src/ardrec/coordination/r36_product_cli.py': 'af4d784371f30ebfa7167b98f5e9757c098bb4850b02e48dc827a0314d88b151', 'src/ardrec/coordination/r36_readonly_dashboard.py': '5c14fd347ea33a28207b4cdf100c1915b67024167d516bb62b7555a3d16e58b4', 'lab/tests/test_cii_d05c_prepared_view.py': '30a19b33e9284b8e8295ed1981fc38e7c13a91266132f94a0cc7605f333080ef'}
+D05C_VIEW_METHODS = frozenset(('test_authority_promotion_rejected', 'test_binding_drift_rejected', 'test_cli_routes_same_report', 'test_config_drift_rejected', 'test_cross_execution_rejected', 'test_exact_native_projection', 'test_integrated_drift_rejected', 'test_missing_document_rejected', 'test_native_ceiling_not_promoted_to_budget', 'test_no_promotion_in_outputs'))
+
+
+def verify_d05c_view(root):
+    import ast
+    for path, expected in D05C_VIEW_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente vista DEV D05-C alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_prepared_view.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CPreparedViewTests']
+    require(len(classes) == 1, 'Clase de pruebas vista D05-C alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == 10 and set(names) == D05C_VIEW_METHODS, 'Inventario vista D05-C alterado')
+    return len(names)
+
+
+# CP36 session projection; no physical acceptance.
+CP36_SESSION_SHA256 = {'src/ardrec/coordination/cp36_session.py': '635b69bd33805935f4ba5f0f5653d9dc99675a26feb3a952ced39699685b3371', 'lab/tests/test_cii_cp36_session.py': '514278f27568c0c26e6691941987d4b9da32802c6d78c70451af62982e9f9757'}
+CP36_SESSION_METHODS = ('test_cli_explicit_route', 'test_cross_identity_rejected', 'test_full_negative_session_and_readback', 'test_lock_excludes_second_writer', 'test_partial_before_first_event', 'test_projection_a3_uses_native_gate_not_frozen_view', 'test_projection_history_contains_only_selected_service', 'test_projection_json_distinguishes_retained_and_session_facts', 'test_projection_replay_uses_recorded_sample', 'test_projection_supports_use_case_manifest', 'test_readonly_host_inventory', 'test_reject_activation_promotion', 'test_reports_have_ten_distinct_algorithm_slots', 'test_tampered_case_rejected', 'test_topology_binds_all_four', 'test_worker_error_preserved')
+
+
+def verify_cp36_session(root):
+    import ast
+    for path, expected in CP36_SESSION_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente sesion CP36 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_cp36_session.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'SessionTests']
+    require(len(classes) == 1, 'Clase sesion CP36 alterada')
+    methods = tuple(sorted(n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')))
+    require(methods == CP36_SESSION_METHODS, 'Inventario sesion CP36 alterado')
+    return len(methods)
+
+
+# R36 retained monitoring successor; code-only, not physical acceptance.
+R36_MONITOR_SOURCE_SHA256 = {'src/ardrec/coordination/r36_retained_monitor.py': 'c25adba5a360dba5395a117535676153966eacc62151f9ed370dae8139a05c58', 'lab/tests/test_cii_r36_retained_monitor.py': '435d6894c2247f7956403b4b106ef1f48118aaca66d26607d64aa0e81e787641'}
+R36_MONITOR_METHODS = {'FooterTests': ('test_all_original_shortcuts_wrap_without_clipping', 'test_follow_footer_persists_in_every_tab_and_search', 'test_help_uses_the_same_control_inventory'), 'ModelTests': ('test_cursor_prefix_replacement', 'test_cursor_suffix_and_no_duplicates', 'test_cursor_truncation', 'test_missing_finish', 'test_raw_tamper', 'test_reject_component_seal', 'test_reject_confirmed_rf_claim', 'test_reject_operational_claim', 'test_reject_symlink', 'test_reject_wrong_bundle', 'test_reopen_byte_exact_without_query'), 'MonitorTests': ('test_cli_routes_original_tui', 'test_incremental_native_events', 'test_native_report_reopened_and_projected', 'test_original_tui_events_report_and_exit', 'test_pending_and_no_authority', 'test_report_failure_does_not_promote', 'test_report_pin_pair_required', 'test_snapshot_is_copy', 'test_stale_is_not_current', 'test_truncated_history_hides_unverified_events', 'test_worker_does_not_block_snapshot')}
+
+
+def verify_r36_monitor(root):
+    import ast
+    for path, expected in R36_MONITOR_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente seguimiento R36 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_r36_retained_monitor.py').read_bytes())
+    actual = {n.name: tuple(sorted(x.name for x in n.body if isinstance(x, ast.FunctionDef) and x.name.startswith('test_')))
+              for n in tree.body if isinstance(n, ast.ClassDef)}
+    require(actual == R36_MONITOR_METHODS, 'Inventario seguimiento R36 alterado')
+    return sum(map(len, actual.values()))
+
+
+# D05-C2: native A1/A2 single-attempt candidate, not operational.
+D05C2_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_successor_preview.py': '3cdb05cfa094a7a8889e984bb52d3161a8f2bc44a46fc4a7af1916a745047d09', 'lab/tests/test_cii_d05c_successor_preview.py': 'bf292db7e28a4fe27780cbdaece246abdb8ed71634e3b638ba15cf25212783d1'}
+D05C2_METHODS = frozenset(('test_boundary_and_determinism', 'test_cross_view_rejected', 'test_input_immutable_and_ratings_retained', 'test_native_source_chain', 'test_single_attempt_exact', 'test_source_drift_rejected'))
+
+
+def verify_d05c2(root):
+    import ast
+    for path, expected in D05C2_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C2 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_successor_preview.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CSuccessorPreviewTests']
+    require(len(classes) == 1, 'Clase D05-C2 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == 6 and set(names) == D05C2_METHODS, 'Inventario D05-C2 alterado')
+    return len(names)
+
+
+# D05-C4: identity and exact correspondence of reviewed inputs only.
+D05C4_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_review_binding.py': '75fbcaa66dcece1b2635536790c256576f1754b15556bc2aea73560cd16dd867', 'lab/tests/test_cii_d05c_review_binding.py': '90d8947aadc18492fc8c39bca537351df2564073124bf509b2b3afd56deba0d6'}
+D05C4_METHODS = frozenset(('test_candidate_drift', 'test_cross_cut', 'test_exact_binding', 'test_no_authority', 'test_receipt_drift', 'test_review_pin', 'test_support_drift'))
+
+
+def verify_d05c4(root):
+    import ast
+    for path, expected in D05C4_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C4 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_review_binding.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CReviewBindingTests']
+    require(len(classes) == 1, 'Clase D05-C4 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == 7 and set(names) == D05C4_METHODS, 'Inventario D05-C4 alterado')
+    return len(names)
+
+
+# D05-C5: retained typed successor, no operational grant.
+D05C5_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_typed_successor.py': '7e9dcd45380d6981f18b0026252f8b71747be32e5fff439738eed31c11d46ce9', 'lab/tests/test_cii_d05c_typed_successor.py': 'c97568bbb5637edbcf0a0bbf1735993c901ceedc5862d6b24f78609c21272a76', 'crates/ardrec-executor/examples/d05c_typed_preparation.rs': 'b381514ed6344f4f09579cf3e0c68c68141735bd2ac6a927d7ffbb90d7b4a8d9'}
+D05C5_METHODS = frozenset(('test_cross_context_rejected', 'test_drift_rejected', 'test_native_successor', 'test_object_tamper_rejected', 'test_promotion_rejected', 'test_slot_relation', 'test_unknown_intent_rejected'))
+
+
+def verify_d05c5(root):
+    import ast
+    for path, expected in D05C5_SOURCE_SHA256.items():
+        if path == 'crates/ardrec-executor/examples/d05c_typed_preparation.rs':
+            require(expected == 'b381514ed6344f4f09579cf3e0c68c68141735bd2ac6a927d7ffbb90d7b4a8d9',
+                    'Huella historica D05-C5 alterada: ' + path)
+            # CII-DEV-0086-R02: rustfmt 1.98.1, reviewed formatting-only successor.
+            expected = '7d3d46d3ab0c47de43a86b95de04125e3d6491504e278bc0727fc37d0bcaa539'
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C5 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_typed_successor.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CTypedSuccessorTests']
+    require(len(classes) == 1, 'Clase D05-C5 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C5_METHODS) and set(names) == D05C5_METHODS, 'Inventario D05-C5 alterado')
+    return len(names)
+
+
+# D05-C7: signed documentary scope review, no execution grant.
+D05C7_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_scope_contract.py': '6d69980292beccc655d8b484b55d9e8e408e7af262034067e88500a2cf7753f7', 'lab/tests/test_cii_d05c_scope_contract.py': 'a6c9e2726dffb9f8cfb38f8ee52d95ed4c6afc2dff876f72c4a4419a298a7452'}
+D05C7_METHODS = frozenset(('test_cross_case', 'test_expired', 'test_material_crossing', 'test_missing_input', 'test_native_contract', 'test_predecessor_drift', 'test_revoked', 'test_same_role', 'test_scope_expansion', 'test_signature_tamper', 'test_stale_revocation', 'test_valid_documentary_signatures'))
+
+
+def verify_d05c7(root):
+    import ast
+    for path, expected in D05C7_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C7 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_scope_contract.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CScopeContractTests']
+    require(len(classes) == 1, 'Clase D05-C7 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C7_METHODS) and set(names) == D05C7_METHODS, 'Inventario D05-C7 alterado')
+    return len(names)
+
+
+# D05-C8: local read-only inventory and differentiated R36.2 panels.
+D05C8_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_host_observation.py': 'cfa70586abd4e74a5526657a40db53ba43d7a74487f983c30974d3f04f5e2331', 'lab/tests/test_cii_d05c_host_observation.py': '0d843cd279f370e898d10e6c8368fe6740957c4fda518b2b2cdceefc1da2376e'}
+D05C8_METHODS = frozenset(('test_distinct_panels', 'test_empty_distinct_from_unknown', 'test_malformed_rejected', 'test_parse_exact_names', 'test_poll_rate', 'test_readonly_command', 'test_root_no_command', 'test_unavailable_is_unknown'))
+
+
+def verify_d05c8(root):
+    import ast
+    for path, expected in D05C8_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C8 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_host_observation.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CHostObservationTests']
+    require(len(classes) == 1, 'Clase D05-C8 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C8_METHODS) and set(names) == D05C8_METHODS, 'Inventario D05-C8 alterado')
+    return len(names)
+
+
+# D05-C9: retained native A3/A4/A5 refusal chain.
+D05C9_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_native_gate.py': '654af1f83c439e9497e605b4027bbfb2ea7a398f4047d0d8aa66d3f60ca4de0f', 'lab/tests/test_cii_d05c_native_gate.py': 'be065f239bf0030caabb7102438d7c9fa08fdca5993440a139fb93f21df7c652'}
+D05C9_METHODS = frozenset(('test_contract_pin', 'test_native_chain', 'test_no_grant_promotion', 'test_no_priority_invented', 'test_state_drift', 'test_unexpected_acceptance', 'test_view_pin', 'test_wrong_native_refusal'))
+
+
+def verify_d05c9(root):
+    import ast
+    for path, expected in D05C9_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C9 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_native_gate.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CNativeGateTests']
+    require(len(classes) == 1, 'Clase D05-C9 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C9_METHODS) and set(names) == D05C9_METHODS, 'Inventario D05-C9 alterado')
+    return len(names)
+
+
+# D05-C10: versioned scope policy, no operational authority.
+D05C10_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_runtime_policy.py': '4a3509823865d01fc19ffbe7ef2713a92797c81d956563b00c40d6e53c950403', 'lab/tests/test_cii_d05c_runtime_policy.py': 'bd2e31dbf04226d24c58d35475290c9f2b616c3e1dd378710380649c62b2d5d1'}
+D05C10_METHODS = frozenset(('test_authority_promotion', 'test_cross_case', 'test_explicit_policy_review', 'test_material_drift', 'test_policy_bound', 'test_positive_conformance_not_authority', 'test_retry_rejected', 'test_review_not_implied', 'test_scope_expansion', 'test_source_drift', 'test_unknown_ledger'))
+
+
+def verify_d05c10(root):
+    import ast
+    for path, expected in D05C10_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C10 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_runtime_policy.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CRuntimePolicyTests']
+    require(len(classes) == 1, 'Clase D05-C10 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C10_METHODS) and set(names) == D05C10_METHODS, 'Inventario D05-C10 alterado')
+    return len(names)
+
+
+# D05-C12: signed revocation chain, no operational authority.
+D05C12_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_revocation_chain.py': '61d6019df2a8579b30628b7f654986958aae322b84986193d7d034a2c9ad5831', 'lab/tests/test_cii_d05c_revocation_chain.py': 'b626c4d0b56c625fe5327725a37914028e9e55479723cdad40c0c9719f81a05f'}
+D05C12_METHODS = frozenset(('test_cross_scope_historical', 'test_duplicate', 'test_first_entry', 'test_invalid_historical_signature', 'test_prefix_not_extended', 'test_strict_extension', 'test_terminal', 'test_time_rollback', 'test_wrong_head', 'test_wrong_prefix'))
+
+
+def verify_d05c12(root):
+    import ast
+    for path, expected in D05C12_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C12 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_revocation_chain.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CRevocationChainTests']
+    require(len(classes) == 1, 'Clase D05-C12 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C12_METHODS) and set(names) == D05C12_METHODS, 'Inventario D05-C12 alterado')
+    return len(names)
+
+
+def verify_physical_dev_b04(root):
+    import ast
+
+    for path, digest in PHYSICAL_DEV_B04_SOURCE_SHA256.items():
+        raw = relative(root, path).read_bytes()
+
+        require(
+            hashlib.sha256(raw).hexdigest() == digest,
+            'Fuente DEV B04 modificada: ' + path,
+        )
+
+    path = relative(
+        root,
+        'lab/tests/test_cii_physical_dev_characterization.py',
+    )
+
+    parsed = ast.parse(path.read_bytes())
+
+    classes = [
+        node for node in parsed.body
+        if isinstance(node, ast.ClassDef)
+    ]
+
+    require(
+        len(classes) == 1
+        and classes[0].name == 'PhysicalDevCharacterizationTests',
+        'Clase de pruebas DEV B04 alterada',
+    )
+
+    methods = [
+        node.name
+        for node in classes[0].body
+        if isinstance(node, ast.FunctionDef)
+        and node.name.startswith('test_')
+    ]
+
+    require(
+        len(methods) == 7
+        and set(methods) == PHYSICAL_DEV_B04_METHODS,
+        'Inventario DEV B04 alterado',
+    )
+
+    return len(methods)
+
+
 def reviewed_source_digest(path, historical_digest):
     # AL-06-0068-R1: exact reviewed successors; preserve the R26 historical registry.
     if path == 'src/ardrec/reconciliation.py':
@@ -1006,6 +1350,20 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     require(len(E3_7_TEST_IDS) == 66 and e37_observed == sorted(E3_7_TEST_IDS),
             "Metodos E3.7 ausentes, nuevos o renombrados")
     cii_observed = verify_cii_inventory(root, observed)
+    physical_dev_b01_count = verify_physical_dev_b01(root)
+    physical_dev_d02_count = verify_physical_dev_d02(root)
+    physical_dev_b04_count = verify_physical_dev_b04(root)
+    d05c_view_count = verify_d05c_view(root)
+    r36_monitor_count = verify_r36_monitor(root)
+    cp36_session_count = verify_cp36_session(root)
+    d05c2_count = verify_d05c2(root)
+    d05c4_count = verify_d05c4(root)
+    d05c5_count = verify_d05c5(root)
+    d05c7_count = verify_d05c7(root)
+    d05c8_count = verify_d05c8(root)
+    d05c9_count = verify_d05c9(root)
+    d05c10_count = verify_d05c10(root)
+    d05c12_count = verify_d05c12(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1099,6 +1457,20 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'cii_current_archive_sha256':cii_successor_digest(R287_ARCHIVE_PATH, R287_ARCHIVE_CURRENT_SHA256),
             'cii_reviewed_source_successors':len(CII_SOURCE_SUCCESSORS),
             'cii_python_methods':len(cii_observed),
+            'physical_dev_d02_methods':physical_dev_d02_count,
+            'physical_dev_b01_methods':physical_dev_b01_count,
+            'physical_dev_b04_methods':physical_dev_b04_count,
+            'd05c_prepared_view_methods':d05c_view_count,
+            'r36_retained_monitor_methods':r36_monitor_count,
+            'cp36_session_model_methods':cp36_session_count,
+            'd05c2_successor_preview_methods':d05c2_count,
+            'd05c4_review_binding_methods':d05c4_count,
+            'd05c5_typed_successor_methods':d05c5_count,
+            'd05c7_scope_contract_methods':d05c7_count,
+            'd05c8_host_observation_methods':d05c8_count,
+            'd05c9_native_gate_methods':d05c9_count,
+            'd05c10_runtime_policy_methods':d05c10_count,
+            'd05c12_revocation_chain_methods':d05c12_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',

@@ -43,6 +43,248 @@ jobs:
 
       - name: Verificar empaquetado / Verify packaging
         run: python scripts/verificar_ci.py python
+      - name: CII DEV physical preparation / Preparacion fisica documental
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCII_PHYSICAL_B01'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover(
+              'lab/tests',
+              pattern='test_cii_physical_dev_preflight.py',
+          )
+          expected = {
+              'test_authority_promotion_rejected',
+              'test_changed_pin_rejected',
+              'test_expanded_scope_rejected',
+              'test_pilot_overlap_rejected',
+              'test_source_drift_rejected',
+              'test_valid_documents_remain_blocked',
+              'test_wrong_checkpoint_rejected',
+          }
+          prefix = (
+              'test_cii_physical_dev_preflight.'
+              'PhysicalDevPreflightTests.'
+          )
+          def flatten(items):
+              for item in items:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from flatten(item)
+                  else:
+                      yield item.id()
+          actual = list(flatten(suite))
+          if (loader.errors or len(actual) != 7
+                  or set(actual) != {prefix + x for x in expected}):
+              raise SystemExit('CII_PHYSICAL_B01_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.testsRun != 7
+                  or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses):
+              raise SystemExit('CII_PHYSICAL_B01_FAIL')
+          print('CII_PHYSICAL_B01=7/7')
+          PYCII_PHYSICAL_B01
+      - name: CII DEV offline characterization / Caracterizacion documental
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCII_PHYSICAL_B04'
+          import unittest
+
+          loader = unittest.TestLoader()
+          suite = loader.discover(
+              'lab/tests',
+              pattern='test_cii_physical_dev_characterization.py',
+          )
+
+          expected = {
+              'test_authority_promotion_rejected',
+              'test_bound_inputs_without_numeric_promotion',
+              'test_common_database_contradiction_rejected',
+              'test_disk_identity_reuse_rejected',
+              'test_missing_client_rejected',
+              'test_missing_server_rejected',
+              'test_runtime_promotion_rejected',
+          }
+
+          prefix = (
+              'test_cii_physical_dev_characterization.'
+              'PhysicalDevCharacterizationTests.'
+          )
+
+          def flatten(items):
+              for item in items:
+                  if isinstance(item, unittest.TestSuite):
+                      yield from flatten(item)
+                  else:
+                      yield item.id()
+
+          actual = list(flatten(suite))
+
+          if (loader.errors or len(actual) != 7
+                  or set(actual) != {prefix + x for x in expected}):
+              raise SystemExit('CII_PHYSICAL_B04_INVENTORY_FAIL')
+
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+
+          if (not result.wasSuccessful() or result.testsRun != 7
+                  or result.skipped or result.expectedFailures
+                  or result.unexpectedSuccesses):
+              raise SystemExit('CII_PHYSICAL_B04_FAIL')
+
+          print('CII_PHYSICAL_B04=7/7')
+          PYCII_PHYSICAL_B04
+      - name: CII D02 RUNNER-VM preparation contract
+        run: |
+          PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIID02'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.discover(
+              "lab/tests",
+              pattern="test_cii_physical_dev_successor.py",
+          )
+          if loader.errors or suite.countTestCases() != 8:
+              raise SystemExit("CII_D02_DISCOVERY_FAIL")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if (not result.wasSuccessful() or result.skipped
+                  or result.expectedFailures
+                  or result.unexpectedSuccesses
+                  or result.testsRun != 8):
+              raise SystemExit("CII_D02_TESTS_FAIL")
+          PYCIID02
+      - name: CII D05-C1 vista nativa preparada / Prepared native product view
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05CVIEW'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_prepared_view.D05CPreparedViewTests')
+          expected = ('test_authority_promotion_rejected', 'test_binding_drift_rejected', 'test_cli_routes_same_report', 'test_config_drift_rejected', 'test_cross_execution_rejected', 'test_exact_native_projection', 'test_integrated_drift_rejected', 'test_missing_document_rejected', 'test_native_ceiling_not_promoted_to_budget', 'test_no_promotion_in_outputs')
+          actual = [case.id().rsplit('.', 1)[-1] for case in suite]
+          if loader.errors or len(actual) != 10 or set(actual) != set(expected):
+              raise SystemExit('CII_D05C_VIEW_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 10 or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C_VIEW_TESTS_FAIL')
+          print('CII_D05C_VIEW_MODEL=10/10')
+          PYCIID05CVIEW
+      - name: CII R36 seguimiento retenido / Retained monitoring (MODEL)
+        run: PYTHONPATH=src:lab/tests python3 -B -m unittest -v test_cii_r36_retained_monitor test_cii_cp36_session
+      - name: CII D05-C2 candidato nativo A1-A2 / Native A1-A2 candidate
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C2'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_successor_preview.D05CSuccessorPreviewTests')
+          expected = ('test_boundary_and_determinism', 'test_cross_view_rejected', 'test_input_immutable_and_ratings_retained', 'test_native_source_chain', 'test_single_attempt_exact', 'test_source_drift_rejected')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C2_INVENTORY_FAIL')
+          r = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not r.wasSuccessful() or r.testsRun != len(expected) or r.skipped or r.expectedFailures or r.unexpectedSuccesses:
+              raise SystemExit('CII_D05C2_TESTS_FAIL')
+          print('CII_D05C2_MODEL=6/6')
+          PYCIID05C2
+      - name: CII D05-C4 revision vinculada / Bound operator review
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C4'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_review_binding.D05CReviewBindingTests')
+          expected = ('test_candidate_drift', 'test_cross_cut', 'test_exact_binding', 'test_no_authority', 'test_receipt_drift', 'test_review_pin', 'test_support_drift')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C4_INVENTORY_FAIL')
+          r = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not r.wasSuccessful() or r.testsRun != len(expected) or r.skipped or r.expectedFailures or r.unexpectedSuccesses:
+              raise SystemExit('CII_D05C4_TESTS_FAIL')
+          print('CII_D05C4_MODEL=7/7')
+          PYCIID05C4
+      - name: CII D05-C5 sucesor tipado / Typed successor
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C5'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_typed_successor.D05CTypedSuccessorTests')
+          expected = ('test_cross_context_rejected', 'test_drift_rejected', 'test_native_successor', 'test_object_tamper_rejected', 'test_promotion_rejected', 'test_slot_relation', 'test_unknown_intent_rejected')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C5_INVENTORY_FAIL')
+          r = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not r.wasSuccessful() or r.testsRun != len(expected) or r.skipped or r.expectedFailures or r.unexpectedSuccesses:
+              raise SystemExit('CII_D05C5_TESTS_FAIL')
+          print('CII_D05C5_MODEL=7/7')
+          PYCIID05C5
+      - name: CII D05-C7 verificador de alcance / Scope verifier
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C7'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_scope_contract.D05CScopeContractTests')
+          expected = ('test_cross_case', 'test_expired', 'test_material_crossing', 'test_missing_input', 'test_native_contract', 'test_predecessor_drift', 'test_revoked', 'test_same_role', 'test_scope_expansion', 'test_signature_tamper', 'test_stale_revocation', 'test_valid_documentary_signatures')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C7_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != len(expected) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C7_TESTS_FAIL')
+          print('CII_D05C7_MODEL=12/12')
+          PYCIID05C7
+      - name: CII D05-C8 inventario local / Local inventory
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C8'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_host_observation.D05CHostObservationTests')
+          expected = ('test_distinct_panels', 'test_empty_distinct_from_unknown', 'test_malformed_rejected', 'test_parse_exact_names', 'test_poll_rate', 'test_readonly_command', 'test_root_no_command', 'test_unavailable_is_unknown')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C8_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != len(expected) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C8_TESTS_FAIL')
+          print('CII_D05C8_MODEL=8/8')
+          PYCIID05C8
+      - name: CII D05-C9 guardas nativas / Native gates
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C9'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_native_gate.D05CNativeGateTests')
+          expected = ('test_contract_pin', 'test_native_chain', 'test_no_grant_promotion', 'test_no_priority_invented', 'test_state_drift', 'test_unexpected_acceptance', 'test_view_pin', 'test_wrong_native_refusal')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C9_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != len(expected) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C9_TESTS_FAIL')
+          print('CII_D05C9_MODEL=8/8')
+          PYCIID05C9
+      - name: CII D05-C10 politica DEV / DEV policy
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C10'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_runtime_policy.D05CRuntimePolicyTests')
+          expected = ('test_authority_promotion', 'test_cross_case', 'test_explicit_policy_review', 'test_material_drift', 'test_policy_bound', 'test_positive_conformance_not_authority', 'test_retry_rejected', 'test_review_not_implied', 'test_scope_expansion', 'test_source_drift', 'test_unknown_ledger')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C10_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != len(expected) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C10_TESTS_FAIL')
+          print('CII_D05C10_MODEL=11/11')
+          PYCIID05C10
+      - name: CII D05-C12 historial de revocacion / Revocation history
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C12'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_revocation_chain.D05CRevocationChainTests')
+          expected = ('test_cross_scope_historical', 'test_duplicate', 'test_first_entry', 'test_invalid_historical_signature', 'test_prefix_not_extended', 'test_strict_extension', 'test_terminal', 'test_time_rollback', 'test_wrong_head', 'test_wrong_prefix')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C12_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != len(expected) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C12_TESTS_FAIL')
+          print('CII_D05C12_MODEL=10/10')
+          PYCIID05C12
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
@@ -2377,6 +2619,14 @@ jobs:
       - name: Verificar identidad del par / Verify peer identity
         run: python3 scripts/verificar_identidad_par.py
 
+      - name: CII D02 native preparation bridge
+        run: |
+          cargo clippy --locked --offline -p ardrec-executor --example physical_dev_preparation -- -D warnings
+          cargo build --locked --offline -p ardrec-executor --example physical_dev_preparation
+      - name: CII D05-C5 almacenamiento tipado / Typed descriptor storage
+        run: |
+          cargo clippy --locked --offline -p ardrec-executor --example d05c_typed_preparation -- -D warnings
+          cargo build --locked --offline -p ardrec-executor --example d05c_typed_preparation
       - name: AL-06 vertical persisted material / Material persistido Python-Rust
         run: |
           cargo build --locked --offline --package ardrec-executor --example al06_material_vertical

@@ -32,7 +32,17 @@ def product_summary(retained):
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == '--cp36-sesion':
+        from ardrec.coordination.cp36_session import main as session_main
+        return session_main(argv[1:])
+    if argv and argv[0] == '--d05-seguimiento':
+        from ardrec.coordination.r36_retained_monitor import main as follow_main
+        return follow_main(argv[1:])
+    if argv and argv[0] == '--d05-preparacion':
+        from ardrec.coordination.d05c_prepared_view import main as prepared_main
+        return prepared_main(argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__, epilog="D05: --d05-seguimiento --help / --d05-preparacion --help (vista sin despacho / no dispatch)")
     parser.add_argument('--r35-receipts', required=True, type=Path)
     parser.add_argument('--r36-snapshot', required=True, type=Path)
     parser.add_argument('--r361-receipts', required=True, type=Path)
