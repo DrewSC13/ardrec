@@ -208,6 +208,21 @@ jobs:
               raise SystemExit('CII_D05C5_TESTS_FAIL')
           print('CII_D05C5_MODEL=7/7')
           PYCIID05C5
+      - name: CII D05-C7 verificador de alcance / Scope verifier
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C7'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_scope_contract.D05CScopeContractTests')
+          expected = ('test_cross_case', 'test_expired', 'test_material_crossing', 'test_missing_input', 'test_native_contract', 'test_predecessor_drift', 'test_revoked', 'test_same_role', 'test_scope_expansion', 'test_signature_tamper', 'test_stale_revocation', 'test_valid_documentary_signatures')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C7_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != len(expected) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C7_TESTS_FAIL')
+          print('CII_D05C7_MODEL=12/12')
+          PYCIID05C7
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'

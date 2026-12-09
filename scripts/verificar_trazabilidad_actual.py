@@ -532,6 +532,24 @@ def verify_d05c5(root):
     return len(names)
 
 
+# D05-C7: signed documentary scope review, no execution grant.
+D05C7_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_scope_contract.py': '6d69980292beccc655d8b484b55d9e8e408e7af262034067e88500a2cf7753f7', 'lab/tests/test_cii_d05c_scope_contract.py': 'a6c9e2726dffb9f8cfb38f8ee52d95ed4c6afc2dff876f72c4a4419a298a7452'}
+D05C7_METHODS = frozenset(('test_cross_case', 'test_expired', 'test_material_crossing', 'test_missing_input', 'test_native_contract', 'test_predecessor_drift', 'test_revoked', 'test_same_role', 'test_scope_expansion', 'test_signature_tamper', 'test_stale_revocation', 'test_valid_documentary_signatures'))
+
+
+def verify_d05c7(root):
+    import ast
+    for path, expected in D05C7_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C7 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_scope_contract.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CScopeContractTests']
+    require(len(classes) == 1, 'Clase D05-C7 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C7_METHODS) and set(names) == D05C7_METHODS, 'Inventario D05-C7 alterado')
+    return len(names)
+
+
 def verify_physical_dev_b04(root):
     import ast
 
@@ -1227,6 +1245,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     d05c2_count = verify_d05c2(root)
     d05c4_count = verify_d05c4(root)
     d05c5_count = verify_d05c5(root)
+    d05c7_count = verify_d05c7(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1327,6 +1346,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'd05c2_successor_preview_methods':d05c2_count,
             'd05c4_review_binding_methods':d05c4_count,
             'd05c5_typed_successor_methods':d05c5_count,
+            'd05c7_scope_contract_methods':d05c7_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',
