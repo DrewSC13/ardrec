@@ -509,6 +509,49 @@ def r36_product_lines(data, selected, proto, tab, document, original_detail):
     return original_detail(data, selected, proto, tab, '')
 
 
+# ES: Un inventario de controles compartido por todos los modos de producto.
+# EN: One control inventory shared by all product modes.
+R36_TABS = {ord('a'): 'algoritmo', ord('e'): 'soportes', ord('j'): 'json',
+            ord('m'): 'semantica', ord('d'): 'a1a2', ord('i'): 'historial',
+            ord('k'): 'archivo', ord('b'): 'matematica', ord('t'): 'informe',
+            ord('o'): 'eventos', ord('u'): 'modelo'}
+R36_CONTROL_LABELS = (
+    '[1-9,0] A1-A10', '[s] Servicio', '[a] Algoritmo', '[e] Soportes',
+    '[j] JSON', '[b] Matematica', '[m] Semantica', '[u] Modelo',
+    '[d] A1-A2', '[i] Historial', '[k] Archivo', '[o] Eventos', '[t] Informe',
+    '[v/F11] Ampliar', '[[/]] Documento', '[/] Buscar', '[f/F] Coincidencias',
+    '[h/l/n/p/Left/Right] Alg.', '[Up/Down] Linea', '[PgUp/Dn] Pag.', '[g/G/Home/End] Inicio/fin',
+    '[r] Limpiar', '[Esc] Volver', '[?] Ayuda', '[q] Salir',
+)
+
+
+def r36_control_rows(width):
+    """Wrap complete control labels; reserve columns for curses margins."""
+    capacity = width - 2
+    if capacity < max(map(len, R36_CONTROL_LABELS)):
+        return ()
+    lines = []
+    current = ''
+    for label in R36_CONTROL_LABELS:
+        candidate = current + '  ' + label if current else label
+        if len(candidate) > capacity:
+            lines.append(current)
+            current = label
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    return tuple(lines)
+
+
+def r36_product_help(retained):
+    return ['AYUDA R36.2 / CONTROLES ORIGINALES', *R36_CONTROL_LABELS,
+            '[[/]] Documento anterior/siguiente: inspector retenido.' if retained else
+            '[[/]] Documento: disponible en inspector retenido; esta fuente es una vista unica.',
+            'En busqueda: Enter acepta; Esc cancela. q es texto durante la busqueda.',
+            'ND permanece ND; ninguna tecla concede autoridad ni inicia operaciones fisicas.']
+
+
 def r36_wrap(lines, columns):
     import unicodedata
     columns = max(1, columns)
@@ -602,10 +645,9 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
         selected = 0
         offset = 0
         product = retained is not None or retained_error is not None or prepared_report is not None
+        session_projection = getattr(retained_monitor, 'session_projection', False) is True
         service = 0
-        tabs = {ord("a"): "algoritmo", ord("e"): "soportes", ord("j"): "json",
-                ord("m"): "semantica", ord("d"): "a1a2", ord("i"): "historial", ord("k"): "archivo",
-                ord("b"): "matematica", ord("t"): "informe", ord("o"): "eventos", ord("u"): "modelo"}
+        tabs = R36_TABS
         tab = "algoritmo"
         search = ""
         searching = False
@@ -628,13 +670,19 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 prepared_observer.refresh()
             height, width = screen.getmaxyx()
             screen.erase()
-            if width < 76 or height < 20:
+            controls = r36_control_rows(width) if product else ()
+            footer_rows = len(controls) + int(searching) if product else 1
+            status_y = height - footer_rows - 1
+            if width < 76 or height < 20 or status_y < 11:
                 put(0, 0, 'ARDREC R36.2 | ampliar ventana a 76x20', 3, True)
                 put(2, 0, 'q salir | 1-9/0 seleccionar algoritmo', 6)
+                if product and controls and height >= len(controls) + 5:
+                    for index, line in enumerate(controls):
+                        put(height - len(controls) + index, 1, line, 3)
                 screen.refresh()
             else:
                 put(0, 0, ' ARDREC | OBSERVABILIDAD R36.2 ', 1, True)
-                put(0, 37, '[SEGUIMIENTO]' if retained_monitor is not None else '[PREPARADO]' if prepared_report is not None else '[RETENIDO]' if product else '[R36 HOST REAL]', 3 if product else 2, True)
+                put(0, 37, '[SESION CP36]' if session_projection else '[SEGUIMIENTO]' if retained_monitor is not None else '[PREPARADO]' if prepared_report is not None else '[RETENIDO]' if product else '[R36 HOST REAL]', 3 if product else 2, True)
                 put(0, 57, '[LIVE BLOQ]' if product else '[A1-A10 DEV]', 3, True)
                 put(1, 0, ('=' * (width - 1)), 1)
                 put(2, 1, 'Prometheus / SO REAL (en vivo, solo lectura)', 6)
@@ -646,7 +694,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 put(4, width // 2, 'MEM TOTAL: ' + (str(telemetry.total_mib) + ' MiB'
                                            if telemetry.total_mib is not None else 'ND'), 6)
                 if prepared_report is not None:
-                    put(5, 1, 'D05 / LIBVIRT R33: ' + prepared_observer.summary() + ' / RED ND / NO OPERACIONAL', 3, True)
+                    put(5, 1, ('CP36 / INVENTARIO: ' if session_projection else 'D05 / LIBVIRT R33: ') + prepared_observer.summary() + ' / RED ND / NO OPERACIONAL', 3, True)
                     put(6, 1, 'P8: NO-GO | A3 BLOQUEADO | SIN SESION LIVE', 3, True)
                 elif product:
                     put(5, 1, 'R36 HISTORICO: ' + view['host_evidence']['snapshot_file_mtime_utc'] + (' | VM actual: ND | ' + observer.summary() if observer else ' | VM actual: ND'), 3, True)
@@ -661,7 +709,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 left = 0 if expanded else min(40, max(30, width // 3))
                 pane_width = width - left - 4
                 if not expanded:
-                    section(8, 1, 'LAB DEV / LIBVIRT R33' if prepared_report is not None else 'LAB R36 HIST + PROC' if product else 'LABORATORIO REAL / R36 SNAPSHOT', left - 1)
+                    section(8, 1, 'LAB DEV / CP36' if session_projection else 'LAB DEV / LIBVIRT R33' if prepared_report is not None else 'LAB R36 HIST + PROC' if product else 'LABORATORIO REAL / R36 SNAPSHOT', left - 1)
                     for i, role in enumerate(ROLES):
                         mark = '>' if product and i == service else ' '
                         put(9 + i, 2, f'{mark}{role.upper():<7} VM {prepared_observer.role_status(role)}' if prepared_report is not None else f'{mark}{role.upper():<7} VM HIST APAG.' if product else f'{role.upper():<7} VM   APAGADA', 3 if product else 2)
@@ -673,19 +721,21 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                             put(13 + i, 2, f'{role.upper():<7} RED  INACTIVA', 2)
                     section(17, 1, 'A1-A10 / PREPARACION' if prepared_report is not None else 'A1-A10 / DEV RETENIDO' if product else 'A1-A10  /  ESCENARIO DEV', left - 1)
                     menu_y = 18
-                    menu_start = max(0, selected - max(0, height - menu_y - 3))
+                    menu_start = max(0, selected - max(0, status_y - menu_y - 1))
                     for i in range(menu_start, len(STAGES)):
                         stage = {'algorithm': STAGES[i]} if product else view['algorithm_evidence']['states'][i]
                         y = menu_y + i - menu_start
-                        if y >= height - 2:
+                        if y >= status_y:
                             break
                         selected_mark = '>' if i == selected else ' '
                         label = f'{selected_mark} {i+1:02d} {stage["algorithm"]} {STAGE_NAMES[i]}'
                         put(y, 2, label[:left - 4], 1 if i == selected else 6, i == selected)
                 detail_x = left + 1
                 section(8, detail_x, ('DEV / ' + tab.upper() + ' / ' if product else 'TRAZA Y GUARDAS / ALGORITMO ') + STAGES[selected], pane_width)
-                if retained_monitor is not None and tab == 'ayuda':
-                    details = r36_wrap(['SEGUIMIENTO RETENIDO / SOLO LECTURA', '[o] eventos | [t] reporte A10 | [s] servicio | [1-0] algoritmo', '[q] salir | [v] ampliar | [/] buscar', 'No hay despacho ni nueva evidencia fisica.'], pane_width - 2)
+                if product and tab == 'ayuda':
+                    details = r36_wrap(r36_product_help(retained is not None), pane_width - 2)
+                elif session_projection:
+                    details = r36_wrap(retained_monitor.detail_lines(selected, NETWORK_ROLES[service], tab), pane_width - 2)
                 elif retained_monitor is not None and tab in ('eventos','informe'):
                     details = r36_wrap(retained_monitor.lines() if tab == 'eventos' else retained_monitor.report_lines(), pane_width - 2)
                 elif prepared_report is not None:
@@ -698,7 +748,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                     details = r36_wrap(details, pane_width - 2)
                 else:
                     details = stage_detail(view, selected, width=pane_width - 2)
-                available = max(1, height - 12)
+                available = max(1, status_y - 9) if product else max(1, height - 12)
                 if product:
                     search_key = (tab, document, service, selected, pane_width, search)
                     if search_key != last_search:
@@ -718,20 +768,20 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 if product:
                     last = min(len(details), offset + available)
                     position = f' {tab.upper()} | {NETWORK_ROLES[service].upper()} | {STAGES[selected]} | LINEAS {offset+1 if details else 0}-{last}/{len(details)} | BUSQUEDA {len(hits)} | ' + ('AMPLIADO' if expanded else 'PANEL') + ' '
-                    put(height - 2, 0, position.ljust(width - 1, '-'), 1, True)
+                    put(status_y, 0, position.ljust(width - 1, '-'), 1, True)
                 else:
-                    put(height - 2, 0, '-' * (width - 1), 1)
+                    put(status_y, 0, '-' * (width - 1), 1)
                 footer = ('[1-9,0] algoritmo  [< > / h l] navegar  [Up/Down] desplazar'
                           '  [?] ayuda  [q] salir')
                 if product:
-                    footer = '[s] Serv [1-0] A [o] Eventos [t] Reporte [q] Salir' if retained_monitor is not None else '[s] Serv [1-0] A [j] JSON [v] Ampliar [b] Mat [u] Modelo [o] Eventos [/] Buscar [?] Ayuda [q] Salir'
-                    if tab in ('json','a1a2','semantica','archivo','modelo'):
-                        footer = '[[/]] Documento [v] Ampliar [Up/Down] Scroll [PgUp/Dn] Pag [f/F] Buscar sig/ant [a] A [q] Salir'
                     if searching:
-                        footer = 'Buscar: ' + search + ' | Enter aceptar / Esc cancelar'
-                elif help_mode:
-                    footer = 'SIN RED / SIN SUDO / SIN INICIO / SIN DESPACHO; r refresca vista, q sale'
-                put(height - 1, 1, footer, 3)
+                        put(status_y + 1, 1, 'Buscar: ' + search + ' | Enter aceptar / Esc cancelar', 3)
+                    for index, line in enumerate(controls):
+                        put(height - len(controls) + index, 1, line, 3)
+                else:
+                    if help_mode:
+                        footer = 'SIN RED / SIN SUDO / SIN INICIO / SIN DESPACHO; r refresca vista, q sale'
+                    put(height - 1, 1, footer, 3)
                 screen.refresh()
             key = screen.getch()
             if product and searching:

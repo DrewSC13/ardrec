@@ -168,3 +168,58 @@ class MonitorTests(unittest.TestCase):
         with patch.object(m,'start') as start, patch.object(sys,'stdin',types.SimpleNamespace(isatty=lambda:True)), patch.object(sys,'stdout',types.SimpleNamespace(isatty=lambda:True)), patch.dict(sys.modules,{'curses':fake}), patch('subprocess.run',side_effect=AssertionError('unexpected host call')):
             d.run_tui({},prepared_report=view,retained_monitor=m)
         start.assert_called_once(); self.assertTrue(any('SEGUIMIENTO LOCAL' in s for s in output)); self.assertTrue(any('REAPERTURA A10 RETENIDA' in s for s in output))
+
+
+class FooterTests(unittest.TestCase):
+    """MODELO: no host mutations; every original control stays visible."""
+    def test_all_original_shortcuts_wrap_without_clipping(self):
+        from ardrec.coordination import r36_readonly_dashboard as d
+        for width in (76, 80, 100, 120, 160, 240):
+            with self.subTest(width=width):
+                rows = d.r36_control_rows(width)
+                self.assertTrue(rows)
+                self.assertTrue(all(len(row) <= width-2 for row in rows))
+                self.assertEqual('  '.join(rows).split('  '), list(d.R36_CONTROL_LABELS))
+                for key in 'saejbmudikotv/?q':
+                    # v has its F11 alias in the label.
+                    self.assertTrue(any(label.startswith('['+key+']') or label.startswith('['+key+'/') for label in d.R36_CONTROL_LABELS), key)
+
+    def test_follow_footer_persists_in_every_tab_and_search(self):
+        import sys, types
+        from ardrec.coordination import r36_readonly_dashboard as d
+        docs,pins=fixture(); view=prepared.replay(docs,**pins)
+        for width,height in ((76,20),(100,25),(120,40),(160,45)):
+            with self.subTest(width=width,height=height):
+                keys = iter([*map(ord,'aebmjudikotsv?'),ord('/'),ord('X'),27,ord('0'),ord('q')])
+                frames=[]
+                class Terminal:
+                    def keypad(self,*a): pass
+                    def timeout(self,*a): pass
+                    def getmaxyx(self): return height,width
+                    def erase(self): frames.append([])
+                    def addnstr(self,y,x,s,n,*a):
+                        if n >= 0: frames[-1].append((y,x,s[:n]))
+                    def refresh(self): pass
+                    def getch(self): return next(keys)
+                fake=types.ModuleType('curses'); fake.error=type('CursesError',(Exception,),{})
+                for i,name in enumerate(('KEY_F11','KEY_HOME','KEY_END','KEY_NPAGE','KEY_PPAGE','KEY_RIGHT','KEY_LEFT','KEY_UP','KEY_DOWN','KEY_ENTER','KEY_BACKSPACE'),300): setattr(fake,name,i)
+                fake.A_BOLD=1; fake.noecho=lambda:None; fake.curs_set=lambda *a:None; fake.has_colors=lambda:False
+                fake.wrapper=lambda fn: fn(Terminal())
+                m=Monitor(sampler=lambda: {'inventory_status':'OBSERVED','historical_domains':{p:'shut off' for p in ('ssh','ftp','smb','runner')}})
+                m.poll()
+                with patch.object(m,'start'), patch.object(sys,'stdin',types.SimpleNamespace(isatty=lambda:True)), patch.object(sys,'stdout',types.SimpleNamespace(isatty=lambda:True)), patch.dict(sys.modules,{'curses':fake}), patch('subprocess.run',side_effect=AssertionError('unexpected host call')):
+                    d.run_tui({},prepared_report=view,retained_monitor=m)
+                rows=d.r36_control_rows(width); top=height-len(rows)
+                for frame in frames:
+                    self.assertEqual([s for y,x,s in frame if y>=top],list(rows))
+                    self.assertTrue(all(0<=y<height and x+len(s)<width for y,x,s in frame))
+                for tab in ('MATEMATICA','SEMANTICA','JSON','MODELO','A1A2','HISTORIAL','ARCHIVO','EVENTOS','INFORME','SOPORTES','AYUDA'):
+                    self.assertTrue(any(tab in s for frame in frames for y,x,s in frame if y<top),tab)
+                self.assertTrue(any('Buscar:' in s for frame in frames for y,x,s in frame if y<top))
+
+    def test_help_uses_the_same_control_inventory(self):
+        from ardrec.coordination import r36_readonly_dashboard as d
+        for retained in (False, True):
+            lines=d.r36_product_help(retained)
+            self.assertTrue(set(d.R36_CONTROL_LABELS).issubset(lines))
+        self.assertEqual(d.R36_TABS,{ord(k):v for k,v in zip('aejm dikbtou'.replace(' ',''),('algoritmo','soportes','json','semantica','a1a2','historial','archivo','matematica','informe','eventos','modelo'),strict=True)})

@@ -461,7 +461,7 @@ PHYSICAL_DEV_B04_METHODS = frozenset(('test_authority_promotion_rejected', 'test
 
 
 # D05-C1: native prepared product view; no operational acceptance.
-D05C_VIEW_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_prepared_view.py': '9c4fc025d19264794cace9c0ab746fdf95141e2b4d0efa280e618d10cdb0d2da', 'src/ardrec/coordination/r36_product_cli.py': 'f089ac77260c479931cb199e3d380c35a948e77cc7a83c94f0a69b637527e4a0', 'src/ardrec/coordination/r36_readonly_dashboard.py': '343ced531830ab67ba803030d846b599881ff00311c339fcf7ed8d82ea6ff5e9', 'lab/tests/test_cii_d05c_prepared_view.py': '30a19b33e9284b8e8295ed1981fc38e7c13a91266132f94a0cc7605f333080ef'}
+D05C_VIEW_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_prepared_view.py': '9c4fc025d19264794cace9c0ab746fdf95141e2b4d0efa280e618d10cdb0d2da', 'src/ardrec/coordination/r36_product_cli.py': 'af4d784371f30ebfa7167b98f5e9757c098bb4850b02e48dc827a0314d88b151', 'src/ardrec/coordination/r36_readonly_dashboard.py': '5c14fd347ea33a28207b4cdf100c1915b67024167d516bb62b7555a3d16e58b4', 'lab/tests/test_cii_d05c_prepared_view.py': '30a19b33e9284b8e8295ed1981fc38e7c13a91266132f94a0cc7605f333080ef'}
 D05C_VIEW_METHODS = frozenset(('test_authority_promotion_rejected', 'test_binding_drift_rejected', 'test_cli_routes_same_report', 'test_config_drift_rejected', 'test_cross_execution_rejected', 'test_exact_native_projection', 'test_integrated_drift_rejected', 'test_missing_document_rejected', 'test_native_ceiling_not_promoted_to_budget', 'test_no_promotion_in_outputs'))
 
 
@@ -478,9 +478,27 @@ def verify_d05c_view(root):
     return len(names)
 
 
+# CP36 session projection; no physical acceptance.
+CP36_SESSION_SHA256 = {'src/ardrec/coordination/cp36_session.py': '635b69bd33805935f4ba5f0f5653d9dc99675a26feb3a952ced39699685b3371', 'lab/tests/test_cii_cp36_session.py': '514278f27568c0c26e6691941987d4b9da32802c6d78c70451af62982e9f9757'}
+CP36_SESSION_METHODS = ('test_cli_explicit_route', 'test_cross_identity_rejected', 'test_full_negative_session_and_readback', 'test_lock_excludes_second_writer', 'test_partial_before_first_event', 'test_projection_a3_uses_native_gate_not_frozen_view', 'test_projection_history_contains_only_selected_service', 'test_projection_json_distinguishes_retained_and_session_facts', 'test_projection_replay_uses_recorded_sample', 'test_projection_supports_use_case_manifest', 'test_readonly_host_inventory', 'test_reject_activation_promotion', 'test_reports_have_ten_distinct_algorithm_slots', 'test_tampered_case_rejected', 'test_topology_binds_all_four', 'test_worker_error_preserved')
+
+
+def verify_cp36_session(root):
+    import ast
+    for path, expected in CP36_SESSION_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente sesion CP36 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_cp36_session.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'SessionTests']
+    require(len(classes) == 1, 'Clase sesion CP36 alterada')
+    methods = tuple(sorted(n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')))
+    require(methods == CP36_SESSION_METHODS, 'Inventario sesion CP36 alterado')
+    return len(methods)
+
+
 # R36 retained monitoring successor; code-only, not physical acceptance.
-R36_MONITOR_SOURCE_SHA256 = {'src/ardrec/coordination/r36_retained_monitor.py': 'c25adba5a360dba5395a117535676153966eacc62151f9ed370dae8139a05c58', 'lab/tests/test_cii_r36_retained_monitor.py': '9ba97c8bc90ce468f907fb4bf768d8d63f3a938014503d191af691d940f5c7c8'}
-R36_MONITOR_METHODS = {'ModelTests': ('test_cursor_prefix_replacement', 'test_cursor_suffix_and_no_duplicates', 'test_cursor_truncation', 'test_missing_finish', 'test_raw_tamper', 'test_reject_component_seal', 'test_reject_confirmed_rf_claim', 'test_reject_operational_claim', 'test_reject_symlink', 'test_reject_wrong_bundle', 'test_reopen_byte_exact_without_query'), 'MonitorTests': ('test_cli_routes_original_tui', 'test_incremental_native_events', 'test_native_report_reopened_and_projected', 'test_original_tui_events_report_and_exit', 'test_pending_and_no_authority', 'test_report_failure_does_not_promote', 'test_report_pin_pair_required', 'test_snapshot_is_copy', 'test_stale_is_not_current', 'test_truncated_history_hides_unverified_events', 'test_worker_does_not_block_snapshot')}
+R36_MONITOR_SOURCE_SHA256 = {'src/ardrec/coordination/r36_retained_monitor.py': 'c25adba5a360dba5395a117535676153966eacc62151f9ed370dae8139a05c58', 'lab/tests/test_cii_r36_retained_monitor.py': '435d6894c2247f7956403b4b106ef1f48118aaca66d26607d64aa0e81e787641'}
+R36_MONITOR_METHODS = {'FooterTests': ('test_all_original_shortcuts_wrap_without_clipping', 'test_follow_footer_persists_in_every_tab_and_search', 'test_help_uses_the_same_control_inventory'), 'ModelTests': ('test_cursor_prefix_replacement', 'test_cursor_suffix_and_no_duplicates', 'test_cursor_truncation', 'test_missing_finish', 'test_raw_tamper', 'test_reject_component_seal', 'test_reject_confirmed_rf_claim', 'test_reject_operational_claim', 'test_reject_symlink', 'test_reject_wrong_bundle', 'test_reopen_byte_exact_without_query'), 'MonitorTests': ('test_cli_routes_original_tui', 'test_incremental_native_events', 'test_native_report_reopened_and_projected', 'test_original_tui_events_report_and_exit', 'test_pending_and_no_authority', 'test_report_failure_does_not_promote', 'test_report_pin_pair_required', 'test_snapshot_is_copy', 'test_stale_is_not_current', 'test_truncated_history_hides_unverified_events', 'test_worker_does_not_block_snapshot')}
 
 
 def verify_r36_monitor(root):
@@ -1332,6 +1350,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     physical_dev_b04_count = verify_physical_dev_b04(root)
     d05c_view_count = verify_d05c_view(root)
     r36_monitor_count = verify_r36_monitor(root)
+    cp36_session_count = verify_cp36_session(root)
     d05c2_count = verify_d05c2(root)
     d05c4_count = verify_d05c4(root)
     d05c5_count = verify_d05c5(root)
@@ -1438,6 +1457,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'physical_dev_b04_methods':physical_dev_b04_count,
             'd05c_prepared_view_methods':d05c_view_count,
             'r36_retained_monitor_methods':r36_monitor_count,
+            'cp36_session_model_methods':cp36_session_count,
             'd05c2_successor_preview_methods':d05c2_count,
             'd05c4_review_binding_methods':d05c4_count,
             'd05c5_typed_successor_methods':d05c5_count,
