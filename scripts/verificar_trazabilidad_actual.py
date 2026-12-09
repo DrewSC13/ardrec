@@ -604,6 +604,24 @@ def verify_d05c10(root):
     return len(names)
 
 
+# D05-C12: signed revocation chain, no operational authority.
+D05C12_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_revocation_chain.py': '61d6019df2a8579b30628b7f654986958aae322b84986193d7d034a2c9ad5831', 'lab/tests/test_cii_d05c_revocation_chain.py': 'b626c4d0b56c625fe5327725a37914028e9e55479723cdad40c0c9719f81a05f'}
+D05C12_METHODS = frozenset(('test_cross_scope_historical', 'test_duplicate', 'test_first_entry', 'test_invalid_historical_signature', 'test_prefix_not_extended', 'test_strict_extension', 'test_terminal', 'test_time_rollback', 'test_wrong_head', 'test_wrong_prefix'))
+
+
+def verify_d05c12(root):
+    import ast
+    for path, expected in D05C12_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C12 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_revocation_chain.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CRevocationChainTests']
+    require(len(classes) == 1, 'Clase D05-C12 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C12_METHODS) and set(names) == D05C12_METHODS, 'Inventario D05-C12 alterado')
+    return len(names)
+
+
 def verify_physical_dev_b04(root):
     import ast
 
@@ -1303,6 +1321,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     d05c8_count = verify_d05c8(root)
     d05c9_count = verify_d05c9(root)
     d05c10_count = verify_d05c10(root)
+    d05c12_count = verify_d05c12(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1407,6 +1426,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'd05c8_host_observation_methods':d05c8_count,
             'd05c9_native_gate_methods':d05c9_count,
             'd05c10_runtime_policy_methods':d05c10_count,
+            'd05c12_revocation_chain_methods':d05c12_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',
