@@ -461,7 +461,7 @@ PHYSICAL_DEV_B04_METHODS = frozenset(('test_authority_promotion_rejected', 'test
 
 
 # D05-C1: native prepared product view; no operational acceptance.
-D05C_VIEW_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_prepared_view.py': '9c4fc025d19264794cace9c0ab746fdf95141e2b4d0efa280e618d10cdb0d2da', 'src/ardrec/coordination/r36_product_cli.py': '5293e11331a394e0edc6d074625581cce4a0d090aceaf8b2526b2d7176288473', 'src/ardrec/coordination/r36_readonly_dashboard.py': '7912ee7674e6152bd4eef94a21304e6610f20de961eea770b5690607b69ccd04', 'lab/tests/test_cii_d05c_prepared_view.py': '30a19b33e9284b8e8295ed1981fc38e7c13a91266132f94a0cc7605f333080ef'}
+D05C_VIEW_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_prepared_view.py': '9c4fc025d19264794cace9c0ab746fdf95141e2b4d0efa280e618d10cdb0d2da', 'src/ardrec/coordination/r36_product_cli.py': '5293e11331a394e0edc6d074625581cce4a0d090aceaf8b2526b2d7176288473', 'src/ardrec/coordination/r36_readonly_dashboard.py': '9e212adaa76e884438301876e120bc89f14de880e0617af840da89d4e0a96373', 'lab/tests/test_cii_d05c_prepared_view.py': '30a19b33e9284b8e8295ed1981fc38e7c13a91266132f94a0cc7605f333080ef'}
 D05C_VIEW_METHODS = frozenset(('test_authority_promotion_rejected', 'test_binding_drift_rejected', 'test_cli_routes_same_report', 'test_config_drift_rejected', 'test_cross_execution_rejected', 'test_exact_native_projection', 'test_integrated_drift_rejected', 'test_missing_document_rejected', 'test_native_ceiling_not_promoted_to_budget', 'test_no_promotion_in_outputs'))
 
 
@@ -547,6 +547,24 @@ def verify_d05c7(root):
     require(len(classes) == 1, 'Clase D05-C7 alterada')
     names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
     require(len(names) == len(D05C7_METHODS) and set(names) == D05C7_METHODS, 'Inventario D05-C7 alterado')
+    return len(names)
+
+
+# D05-C8: local read-only inventory and differentiated R36.2 panels.
+D05C8_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_host_observation.py': 'cfa70586abd4e74a5526657a40db53ba43d7a74487f983c30974d3f04f5e2331', 'lab/tests/test_cii_d05c_host_observation.py': '0d843cd279f370e898d10e6c8368fe6740957c4fda518b2b2cdceefc1da2376e'}
+D05C8_METHODS = frozenset(('test_distinct_panels', 'test_empty_distinct_from_unknown', 'test_malformed_rejected', 'test_parse_exact_names', 'test_poll_rate', 'test_readonly_command', 'test_root_no_command', 'test_unavailable_is_unknown'))
+
+
+def verify_d05c8(root):
+    import ast
+    for path, expected in D05C8_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C8 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_host_observation.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CHostObservationTests']
+    require(len(classes) == 1, 'Clase D05-C8 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C8_METHODS) and set(names) == D05C8_METHODS, 'Inventario D05-C8 alterado')
     return len(names)
 
 
@@ -1246,6 +1264,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     d05c4_count = verify_d05c4(root)
     d05c5_count = verify_d05c5(root)
     d05c7_count = verify_d05c7(root)
+    d05c8_count = verify_d05c8(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1347,6 +1366,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'd05c4_review_binding_methods':d05c4_count,
             'd05c5_typed_successor_methods':d05c5_count,
             'd05c7_scope_contract_methods':d05c7_count,
+            'd05c8_host_observation_methods':d05c8_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',

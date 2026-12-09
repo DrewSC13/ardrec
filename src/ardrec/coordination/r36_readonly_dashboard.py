@@ -6,7 +6,8 @@ Three independent sources, deliberately NOT merged into purported pen-test resul
   - R36.1 A1-A10 development report (synthetic scenario, explicitly labelled)
 
 Live CPU/RAM observations use /proc on the machine running the viewer. No
-subprocess, sudo, virsh, nft, ip, sockets, writes, or background work here.
+sudo, mutating virsh operations, nft, ip, guest access, writes, or background
+work here. D05 uses a separate local read-only libvirt inventory sampler.
 """
 from __future__ import annotations
 
@@ -543,7 +544,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
     """Responsive ncurses screen; keyboard never invokes a host operation."""
     require(prepared_report is None or (retained is None and retained_error is None), 'exclusive_view_scope')
     if prepared_report is not None:
-        from ardrec.coordination.d05c_prepared_view import detail as prepared_detail
+        from ardrec.coordination.d05c_host_observation import detail as prepared_detail, Observer as PreparedObserver
     import curses
     import sys
     from ardrec.coordination.r36_dev_retained import detail as retained_detail
@@ -616,10 +617,13 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
         telemetry: HostTelemetry | None = None
         from ardrec.coordination.r36_local_observation import Observer
         observer = Observer() if retained is not None else None
+        prepared_observer = PreparedObserver() if prepared_report is not None else None
         while True:
             telemetry = HostTelemetry.read(telemetry)
             if observer is not None:
                 observer.refresh()
+            if prepared_observer is not None:
+                prepared_observer.refresh()
             height, width = screen.getmaxyx()
             screen.erase()
             if width < 76 or height < 20:
@@ -640,7 +644,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 put(4, width // 2, 'MEM TOTAL: ' + (str(telemetry.total_mib) + ' MiB'
                                            if telemetry.total_mib is not None else 'ND'), 6)
                 if prepared_report is not None:
-                    put(5, 1, 'D05 / VM Y RED ACTUAL: ND / VISTA NO OPERACIONAL', 3, True)
+                    put(5, 1, 'D05 / LIBVIRT R33: ' + prepared_observer.summary() + ' / RED ND / NO OPERACIONAL', 3, True)
                     put(6, 1, 'P8: NO-GO | A3 BLOQUEADO | SIN SESION LIVE', 3, True)
                 elif product:
                     put(5, 1, 'R36 HISTORICO: ' + view['host_evidence']['snapshot_file_mtime_utc'] + (' | VM actual: ND | ' + observer.summary() if observer else ' | VM actual: ND'), 3, True)
@@ -655,10 +659,10 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 left = 0 if expanded else min(40, max(30, width // 3))
                 pane_width = width - left - 4
                 if not expanded:
-                    section(8, 1, 'LAB DEV / NO MUESTREADO' if prepared_report is not None else 'LAB R36 HIST + PROC' if product else 'LABORATORIO REAL / R36 SNAPSHOT', left - 1)
+                    section(8, 1, 'LAB DEV / LIBVIRT R33' if prepared_report is not None else 'LAB R36 HIST + PROC' if product else 'LABORATORIO REAL / R36 SNAPSHOT', left - 1)
                     for i, role in enumerate(ROLES):
                         mark = '>' if product and i == service else ' '
-                        put(9 + i, 2, f'{mark}{role.upper():<7} VM ND' if prepared_report is not None else f'{mark}{role.upper():<7} VM HIST APAG.' if product else f'{role.upper():<7} VM   APAGADA', 3 if product else 2)
+                        put(9 + i, 2, f'{mark}{role.upper():<7} VM {prepared_observer.role_status(role)}' if prepared_report is not None else f'{mark}{role.upper():<7} VM HIST APAG.' if product else f'{role.upper():<7} VM   APAGADA', 3 if product else 2)
                     for i, role in enumerate(NETWORK_ROLES):
                         if product:
                             sampled = observer.role_status(role) if observer is not None else 'ND'
@@ -679,7 +683,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 detail_x = left + 1
                 section(8, detail_x, ('DEV / ' + tab.upper() + ' / ' if product else 'TRAZA Y GUARDAS / ALGORITMO ') + STAGES[selected], pane_width)
                 if prepared_report is not None:
-                    details = r36_wrap(prepared_detail(prepared_report, selected, NETWORK_ROLES[service], tab), pane_width - 2)
+                    details = r36_wrap(prepared_detail(prepared_report, selected, NETWORK_ROLES[service], tab, prepared_observer), pane_width - 2)
                 elif retained_error is not None:
                     details = ['BLOQUEO: fuente retenida no verificada', retained_error, 'No se presentan datos sustitutos ni se inicia actividad fisica.']
                 elif retained is not None:
