@@ -461,7 +461,7 @@ PHYSICAL_DEV_B04_METHODS = frozenset(('test_authority_promotion_rejected', 'test
 
 
 # D05-C1: native prepared product view; no operational acceptance.
-D05C_VIEW_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_prepared_view.py': '9c4fc025d19264794cace9c0ab746fdf95141e2b4d0efa280e618d10cdb0d2da', 'src/ardrec/coordination/r36_product_cli.py': '5293e11331a394e0edc6d074625581cce4a0d090aceaf8b2526b2d7176288473', 'src/ardrec/coordination/r36_readonly_dashboard.py': '9e212adaa76e884438301876e120bc89f14de880e0617af840da89d4e0a96373', 'lab/tests/test_cii_d05c_prepared_view.py': '30a19b33e9284b8e8295ed1981fc38e7c13a91266132f94a0cc7605f333080ef'}
+D05C_VIEW_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_prepared_view.py': '9c4fc025d19264794cace9c0ab746fdf95141e2b4d0efa280e618d10cdb0d2da', 'src/ardrec/coordination/r36_product_cli.py': 'f089ac77260c479931cb199e3d380c35a948e77cc7a83c94f0a69b637527e4a0', 'src/ardrec/coordination/r36_readonly_dashboard.py': '343ced531830ab67ba803030d846b599881ff00311c339fcf7ed8d82ea6ff5e9', 'lab/tests/test_cii_d05c_prepared_view.py': '30a19b33e9284b8e8295ed1981fc38e7c13a91266132f94a0cc7605f333080ef'}
 D05C_VIEW_METHODS = frozenset(('test_authority_promotion_rejected', 'test_binding_drift_rejected', 'test_cli_routes_same_report', 'test_config_drift_rejected', 'test_cross_execution_rejected', 'test_exact_native_projection', 'test_integrated_drift_rejected', 'test_missing_document_rejected', 'test_native_ceiling_not_promoted_to_budget', 'test_no_promotion_in_outputs'))
 
 
@@ -476,6 +476,23 @@ def verify_d05c_view(root):
     names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
     require(len(names) == 10 and set(names) == D05C_VIEW_METHODS, 'Inventario vista D05-C alterado')
     return len(names)
+
+
+# R36 retained monitoring successor; code-only, not physical acceptance.
+R36_MONITOR_SOURCE_SHA256 = {'src/ardrec/coordination/r36_retained_monitor.py': 'c25adba5a360dba5395a117535676153966eacc62151f9ed370dae8139a05c58', 'lab/tests/test_cii_r36_retained_monitor.py': '9ba97c8bc90ce468f907fb4bf768d8d63f3a938014503d191af691d940f5c7c8'}
+R36_MONITOR_METHODS = {'ModelTests': ('test_cursor_prefix_replacement', 'test_cursor_suffix_and_no_duplicates', 'test_cursor_truncation', 'test_missing_finish', 'test_raw_tamper', 'test_reject_component_seal', 'test_reject_confirmed_rf_claim', 'test_reject_operational_claim', 'test_reject_symlink', 'test_reject_wrong_bundle', 'test_reopen_byte_exact_without_query'), 'MonitorTests': ('test_cli_routes_original_tui', 'test_incremental_native_events', 'test_native_report_reopened_and_projected', 'test_original_tui_events_report_and_exit', 'test_pending_and_no_authority', 'test_report_failure_does_not_promote', 'test_report_pin_pair_required', 'test_snapshot_is_copy', 'test_stale_is_not_current', 'test_truncated_history_hides_unverified_events', 'test_worker_does_not_block_snapshot')}
+
+
+def verify_r36_monitor(root):
+    import ast
+    for path, expected in R36_MONITOR_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente seguimiento R36 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_r36_retained_monitor.py').read_bytes())
+    actual = {n.name: tuple(sorted(x.name for x in n.body if isinstance(x, ast.FunctionDef) and x.name.startswith('test_')))
+              for n in tree.body if isinstance(n, ast.ClassDef)}
+    require(actual == R36_MONITOR_METHODS, 'Inventario seguimiento R36 alterado')
+    return sum(map(len, actual.values()))
 
 
 # D05-C2: native A1/A2 single-attempt candidate, not operational.
@@ -1314,6 +1331,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     physical_dev_d02_count = verify_physical_dev_d02(root)
     physical_dev_b04_count = verify_physical_dev_b04(root)
     d05c_view_count = verify_d05c_view(root)
+    r36_monitor_count = verify_r36_monitor(root)
     d05c2_count = verify_d05c2(root)
     d05c4_count = verify_d05c4(root)
     d05c5_count = verify_d05c5(root)
@@ -1419,6 +1437,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'physical_dev_b01_methods':physical_dev_b01_count,
             'physical_dev_b04_methods':physical_dev_b04_count,
             'd05c_prepared_view_methods':d05c_view_count,
+            'r36_retained_monitor_methods':r36_monitor_count,
             'd05c2_successor_preview_methods':d05c2_count,
             'd05c4_review_binding_methods':d05c4_count,
             'd05c5_typed_successor_methods':d05c5_count,

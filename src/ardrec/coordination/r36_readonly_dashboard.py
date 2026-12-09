@@ -540,9 +540,11 @@ def r36_position(lines, offset, available, query='', jump=0, cursor=None):
 
 def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
             retained_error: str | None = None,
-            prepared_report: dict[str, Any] | None = None) -> None:
+            prepared_report: dict[str, Any] | None = None,
+            retained_monitor: Any | None = None) -> None:
     """Responsive ncurses screen; keyboard never invokes a host operation."""
     require(prepared_report is None or (retained is None and retained_error is None), 'exclusive_view_scope')
+    require(retained_monitor is None or prepared_report is not None, 'monitor_scope')
     if prepared_report is not None:
         from ardrec.coordination.d05c_host_observation import detail as prepared_detail, Observer as PreparedObserver
     import curses
@@ -617,7 +619,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
         telemetry: HostTelemetry | None = None
         from ardrec.coordination.r36_local_observation import Observer
         observer = Observer() if retained is not None else None
-        prepared_observer = PreparedObserver() if prepared_report is not None else None
+        prepared_observer = retained_monitor if retained_monitor is not None else PreparedObserver() if prepared_report is not None else None
         while True:
             telemetry = HostTelemetry.read(telemetry)
             if observer is not None:
@@ -632,7 +634,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 screen.refresh()
             else:
                 put(0, 0, ' ARDREC | OBSERVABILIDAD R36.2 ', 1, True)
-                put(0, 37, '[PREPARADO]' if prepared_report is not None else '[RETENIDO]' if product else '[R36 HOST REAL]', 3 if product else 2, True)
+                put(0, 37, '[SEGUIMIENTO]' if retained_monitor is not None else '[PREPARADO]' if prepared_report is not None else '[RETENIDO]' if product else '[R36 HOST REAL]', 3 if product else 2, True)
                 put(0, 57, '[LIVE BLOQ]' if product else '[A1-A10 DEV]', 3, True)
                 put(1, 0, ('=' * (width - 1)), 1)
                 put(2, 1, 'Prometheus / SO REAL (en vivo, solo lectura)', 6)
@@ -682,7 +684,11 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                         put(y, 2, label[:left - 4], 1 if i == selected else 6, i == selected)
                 detail_x = left + 1
                 section(8, detail_x, ('DEV / ' + tab.upper() + ' / ' if product else 'TRAZA Y GUARDAS / ALGORITMO ') + STAGES[selected], pane_width)
-                if prepared_report is not None:
+                if retained_monitor is not None and tab == 'ayuda':
+                    details = r36_wrap(['SEGUIMIENTO RETENIDO / SOLO LECTURA', '[o] eventos | [t] reporte A10 | [s] servicio | [1-0] algoritmo', '[q] salir | [v] ampliar | [/] buscar', 'No hay despacho ni nueva evidencia fisica.'], pane_width - 2)
+                elif retained_monitor is not None and tab in ('eventos','informe'):
+                    details = r36_wrap(retained_monitor.lines() if tab == 'eventos' else retained_monitor.report_lines(), pane_width - 2)
+                elif prepared_report is not None:
                     details = r36_wrap(prepared_detail(prepared_report, selected, NETWORK_ROLES[service], tab, prepared_observer), pane_width - 2)
                 elif retained_error is not None:
                     details = ['BLOQUEO: fuente retenida no verificada', retained_error, 'No se presentan datos sustitutos ni se inicia actividad fisica.']
@@ -718,7 +724,7 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 footer = ('[1-9,0] algoritmo  [< > / h l] navegar  [Up/Down] desplazar'
                           '  [?] ayuda  [q] salir')
                 if product:
-                    footer = '[s] Serv [1-0] A [j] JSON [v] Ampliar [b] Mat [u] Modelo [o] Eventos [/] Buscar [?] Ayuda [q] Salir'
+                    footer = '[s] Serv [1-0] A [o] Eventos [t] Reporte [q] Salir' if retained_monitor is not None else '[s] Serv [1-0] A [j] JSON [v] Ampliar [b] Mat [u] Modelo [o] Eventos [/] Buscar [?] Ayuda [q] Salir'
                     if tab in ('json','a1a2','semantica','archivo','modelo'):
                         footer = '[[/]] Documento [v] Ampliar [Up/Down] Scroll [PgUp/Dn] Pag [f/F] Buscar sig/ant [a] A [q] Salir'
                     if searching:
@@ -820,4 +826,11 @@ def run_tui(view: dict[str, Any], *, retained: dict[str, Any] | None = None,
                 selected = 9
                 offset = 0
 
-    curses.wrapper(loop)
+    if retained_monitor is None:
+        curses.wrapper(loop)
+    else:
+        # Open the original curses terminal before starting the read-only worker.
+        def monitored_loop(screen):
+            retained_monitor.start()
+            loop(screen)
+        curses.wrapper(monitored_loop)

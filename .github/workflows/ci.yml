@@ -163,6 +163,8 @@ jobs:
               raise SystemExit('CII_D05C_VIEW_TESTS_FAIL')
           print('CII_D05C_VIEW_MODEL=10/10')
           PYCIID05CVIEW
+      - name: CII R36 seguimiento retenido / Retained monitoring (MODEL)
+        run: PYTHONPATH=src:lab/tests python3 -B -m unittest -v test_cii_r36_retained_monitor
       - name: CII D05-C2 candidato nativo A1-A2 / Native A1-A2 candidate
         run: |
           PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C2'
