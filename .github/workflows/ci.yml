@@ -193,6 +193,21 @@ jobs:
               raise SystemExit('CII_D05C4_TESTS_FAIL')
           print('CII_D05C4_MODEL=7/7')
           PYCIID05C4
+      - name: CII D05-C5 sucesor tipado / Typed successor
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C5'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_typed_successor.D05CTypedSuccessorTests')
+          expected = ('test_cross_context_rejected', 'test_drift_rejected', 'test_native_successor', 'test_object_tamper_rejected', 'test_promotion_rejected', 'test_slot_relation', 'test_unknown_intent_rejected')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C5_INVENTORY_FAIL')
+          r = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not r.wasSuccessful() or r.testsRun != len(expected) or r.skipped or r.expectedFailures or r.unexpectedSuccesses:
+              raise SystemExit('CII_D05C5_TESTS_FAIL')
+          print('CII_D05C5_MODEL=7/7')
+          PYCIID05C5
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
@@ -2531,6 +2546,10 @@ jobs:
         run: |
           cargo clippy --locked --offline -p ardrec-executor --example physical_dev_preparation -- -D warnings
           cargo build --locked --offline -p ardrec-executor --example physical_dev_preparation
+      - name: CII D05-C5 almacenamiento tipado / Typed descriptor storage
+        run: |
+          cargo clippy --locked --offline -p ardrec-executor --example d05c_typed_preparation -- -D warnings
+          cargo build --locked --offline -p ardrec-executor --example d05c_typed_preparation
       - name: AL-06 vertical persisted material / Material persistido Python-Rust
         run: |
           cargo build --locked --offline --package ardrec-executor --example al06_material_vertical

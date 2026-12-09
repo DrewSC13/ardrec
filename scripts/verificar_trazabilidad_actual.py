@@ -514,6 +514,24 @@ def verify_d05c4(root):
     return len(names)
 
 
+# D05-C5: retained typed successor, no operational grant.
+D05C5_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_typed_successor.py': '7e9dcd45380d6981f18b0026252f8b71747be32e5fff439738eed31c11d46ce9', 'lab/tests/test_cii_d05c_typed_successor.py': 'c97568bbb5637edbcf0a0bbf1735993c901ceedc5862d6b24f78609c21272a76', 'crates/ardrec-executor/examples/d05c_typed_preparation.rs': 'b381514ed6344f4f09579cf3e0c68c68141735bd2ac6a927d7ffbb90d7b4a8d9'}
+D05C5_METHODS = frozenset(('test_cross_context_rejected', 'test_drift_rejected', 'test_native_successor', 'test_object_tamper_rejected', 'test_promotion_rejected', 'test_slot_relation', 'test_unknown_intent_rejected'))
+
+
+def verify_d05c5(root):
+    import ast
+    for path, expected in D05C5_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C5 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_typed_successor.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CTypedSuccessorTests']
+    require(len(classes) == 1, 'Clase D05-C5 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C5_METHODS) and set(names) == D05C5_METHODS, 'Inventario D05-C5 alterado')
+    return len(names)
+
+
 def verify_physical_dev_b04(root):
     import ast
 
@@ -1208,6 +1226,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     d05c_view_count = verify_d05c_view(root)
     d05c2_count = verify_d05c2(root)
     d05c4_count = verify_d05c4(root)
+    d05c5_count = verify_d05c5(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1307,6 +1326,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'd05c_prepared_view_methods':d05c_view_count,
             'd05c2_successor_preview_methods':d05c2_count,
             'd05c4_review_binding_methods':d05c4_count,
+            'd05c5_typed_successor_methods':d05c5_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',
