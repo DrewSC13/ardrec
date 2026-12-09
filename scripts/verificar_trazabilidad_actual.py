@@ -586,6 +586,24 @@ def verify_d05c9(root):
     return len(names)
 
 
+# D05-C10: versioned scope policy, no operational authority.
+D05C10_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_runtime_policy.py': '4a3509823865d01fc19ffbe7ef2713a92797c81d956563b00c40d6e53c950403', 'lab/tests/test_cii_d05c_runtime_policy.py': 'bd2e31dbf04226d24c58d35475290c9f2b616c3e1dd378710380649c62b2d5d1'}
+D05C10_METHODS = frozenset(('test_authority_promotion', 'test_cross_case', 'test_explicit_policy_review', 'test_material_drift', 'test_policy_bound', 'test_positive_conformance_not_authority', 'test_retry_rejected', 'test_review_not_implied', 'test_scope_expansion', 'test_source_drift', 'test_unknown_ledger'))
+
+
+def verify_d05c10(root):
+    import ast
+    for path, expected in D05C10_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C10 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_runtime_policy.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CRuntimePolicyTests']
+    require(len(classes) == 1, 'Clase D05-C10 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == len(D05C10_METHODS) and set(names) == D05C10_METHODS, 'Inventario D05-C10 alterado')
+    return len(names)
+
+
 def verify_physical_dev_b04(root):
     import ast
 
@@ -1284,6 +1302,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     d05c7_count = verify_d05c7(root)
     d05c8_count = verify_d05c8(root)
     d05c9_count = verify_d05c9(root)
+    d05c10_count = verify_d05c10(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1387,6 +1406,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'd05c7_scope_contract_methods':d05c7_count,
             'd05c8_host_observation_methods':d05c8_count,
             'd05c9_native_gate_methods':d05c9_count,
+            'd05c10_runtime_policy_methods':d05c10_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',

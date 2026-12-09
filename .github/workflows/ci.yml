@@ -253,6 +253,21 @@ jobs:
               raise SystemExit('CII_D05C9_TESTS_FAIL')
           print('CII_D05C9_MODEL=8/8')
           PYCIID05C9
+      - name: CII D05-C10 politica DEV / DEV policy
+        run: |
+          PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C10'
+          import unittest
+          loader = unittest.TestLoader()
+          suite = loader.loadTestsFromName('test_cii_d05c_runtime_policy.D05CRuntimePolicyTests')
+          expected = ('test_authority_promotion', 'test_cross_case', 'test_explicit_policy_review', 'test_material_drift', 'test_policy_bound', 'test_positive_conformance_not_authority', 'test_retry_rejected', 'test_review_not_implied', 'test_scope_expansion', 'test_source_drift', 'test_unknown_ledger')
+          actual = [t.id().rsplit('.', 1)[-1] for t in suite]
+          if loader.errors or len(actual) != len(expected) or set(actual) != set(expected):
+              raise SystemExit('CII_D05C10_INVENTORY_FAIL')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != len(expected) or result.skipped or result.expectedFailures or result.unexpectedSuccesses:
+              raise SystemExit('CII_D05C10_TESTS_FAIL')
+          print('CII_D05C10_MODEL=11/11')
+          PYCIID05C10
       - name: CII A9 instalacion atomica / Atomic installation
         run: |
           PYTHONPATH=src:tests/unit:lab/tests python3 -B - <<'PYCIIA9'
