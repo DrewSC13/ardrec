@@ -496,6 +496,24 @@ def verify_d05c2(root):
     return len(names)
 
 
+# D05-C4: identity and exact correspondence of reviewed inputs only.
+D05C4_SOURCE_SHA256 = {'src/ardrec/coordination/d05c_review_binding.py': '75fbcaa66dcece1b2635536790c256576f1754b15556bc2aea73560cd16dd867', 'lab/tests/test_cii_d05c_review_binding.py': '90d8947aadc18492fc8c39bca537351df2564073124bf509b2b3afd56deba0d6'}
+D05C4_METHODS = frozenset(('test_candidate_drift', 'test_cross_cut', 'test_exact_binding', 'test_no_authority', 'test_receipt_drift', 'test_review_pin', 'test_support_drift'))
+
+
+def verify_d05c4(root):
+    import ast
+    for path, expected in D05C4_SOURCE_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
+                'Fuente D05-C4 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_d05c_review_binding.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'D05CReviewBindingTests']
+    require(len(classes) == 1, 'Clase D05-C4 alterada')
+    names = [n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')]
+    require(len(names) == 7 and set(names) == D05C4_METHODS, 'Inventario D05-C4 alterado')
+    return len(names)
+
+
 def verify_physical_dev_b04(root):
     import ast
 
@@ -1189,6 +1207,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     physical_dev_b04_count = verify_physical_dev_b04(root)
     d05c_view_count = verify_d05c_view(root)
     d05c2_count = verify_d05c2(root)
+    d05c4_count = verify_d05c4(root)
     baseline = sorted(
         x for x in observed
         if x not in CII_PYTHON_IDS
@@ -1287,6 +1306,7 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'physical_dev_b04_methods':physical_dev_b04_count,
             'd05c_prepared_view_methods':d05c_view_count,
             'd05c2_successor_preview_methods':d05c2_count,
+            'd05c4_review_binding_methods':d05c4_count,
             'cii_rust_lib_methods':rust_inventory['cii_supervision_rust_tests'],
             'current_rust_lib_methods':rust_inventory['current_rust_lib_tests'],
             'development_obligations':7,'open_findings':['AL-06','AL-07'],'traceability':'PASS_REGISTERED_REQUIREMENTS',
