@@ -1,0 +1,5 @@
+# Génesis nativo preparado / Prepared native genesis
+
+La entrada `ardrec observabilidad --cp36-sesion materializar-almacen` conserva el estado C5 exacto mediante `DurableStore.create_prepared`. La generación cero estructural conserva autoridad FALSO; no equivale a una publicación operacional A9, una reserva, una observación ni una caracterización efectiva. La lectura nativa comprueba el HEAD después del cierre. El directorio se crea exclusivamente; un fallo no provoca una recreación automática. El modo histórico de creación y la TUI de consulta no cambian. El almacén nuevo no admite mutaciones hasta que exista un contrato prospectivo de autorización revisado y versionado. No se cambia el laboratorio ni las tablas DENY.
+
+The explicit entry persists the pinned C5 state with false authority in a separate native genesis operation. A native readback validates generation zero. It does not grant authority or publish a risk generation. A failed creation is retained; historical creation and the read-only TUI remain unchanged. No lab or firewall changes are made.

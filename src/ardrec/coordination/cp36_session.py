@@ -456,10 +456,73 @@ def session_lock(root):
         os.close(fd); raise
 
 
+def materialize_prepared_store(parent, sources):
+    """Persist exact C5 genesis once, after native retained admission.
+
+    This is not a physical session, an authorized attempt, or a publication.
+    A failed/interrupted creation remains on disk for explicit reconciliation.
+    """
+    from ardrec.persistence import DurableStore, codec
+    from ardrec.state import Truth
+    parent = private_dir(parent)
+    lock = session_lock(parent)
+    try:
+        view = sources.view()
+        gate, _, pins = sources.admission(view)
+        need(view['sha256'] == VIEW and gate['sha256'] == GATE and
+             gate['dispatch_allowed'] is False and gate['operational_authority'] is False and
+             gate['granted_observations'] == 0, 'GENESIS_BOUNDARY')
+        raw = read_private(sources.c5 / 'state-preview.json', 2 * 1024 * 1024)
+        document = parse(raw)
+        expected = view['state_preview_sha256']
+        need(canonical(document) == raw and sha(raw) == expected, 'GENESIS_STATE_PIN')
+        state = codec.unpack(document)
+        need(codec.pack(state) == document, 'GENESIS_STATE_CODEC')
+        root = parent / ('CII-DEV-0087-PREPARED-' + view['configuration_sha256'])
+        root.mkdir(mode=0o700)  # exclusive: never recreate an uncertain genesis
+        fd = journal._directory(parent)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        write(root, 'prepared.json', view)
+        write(root, 'native-gate.json', gate)
+        with DurableStore.create_prepared(root / 'store', state, expected_state_sha256=expected) as store:
+            head = store.head_sha256
+            need(store.state == state and store.state.authority is Truth.FALSO and
+                 store.recovery_action == 'AWAITING_AUTHORITY', 'GENESIS_NATIVE_STATE')
+        with DurableStore.open(root / 'store', record_id=state.confirmed.record_id,
+                               configuration_sha256=state.confirmed.configuration_sha256,
+                               expected_head=head) as store:
+            need(store.state == state and store.head_sha256 == head and not store.state.attempts and
+                 store.recovery_action == 'AWAITING_AUTHORITY', 'GENESIS_READBACK')
+        result = {'schema': 'ardrec-cp36-prepared-genesis-v1', 'scope': 'STRUCTURAL_GENESIS_NOT_OPERATIONAL',
+                  'view_sha256': view['sha256'], 'gate_sha256': gate['sha256'],
+                  'state_preview_sha256': expected, 'source_pins': pins,
+                  'native_head_sha256': head, 'generation': 0,
+                  'authority': state.authority.value, 'recovery_action': 'AWAITING_AUTHORITY',
+                  **boundary()}
+        raw_pin = write(root, 'genesis.json', result)
+        return root, raw_pin, result
+    finally:
+        os.close(lock)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest='mode', required=True)
     sub.add_parser('preparacion-live', help='R36.2 + coordinación local no autorizante')
+    sub.add_parser('materializar-almacen', help='génesis nativo durable sin autorización ni despacho')
+    n = sub.add_parser('reabrir-almacen', help='reapertura del HEAD nativo existente, sin despacho')
+    n.add_argument('--root', type=Path, required=True); n.add_argument('--genesis-raw-sha256', required=True)
+    n.add_argument('--native-head-sha256', required=True); n.add_argument('--texto', action='store_true')
+    q = sub.add_parser('reabrir-sucesor', help='R36.2: recursos sucesores offline y genesis nativo, sin despacho')
+    q.add_argument('--root', type=Path, required=True); q.add_argument('--genesis-raw-sha256', required=True)
+    q.add_argument('--native-head-sha256', required=True); q.add_argument('--resources-root', type=Path, required=True)
+    q.add_argument('--resources-raw-sha256', required=True); q.add_argument('--texto', action='store_true')
+    from ardrec.coordination import cp36_postreceipt
+    c = sub.add_parser('conciliar-retenido', help='incorporacion estructural de recibo existente; sin despacho')
+    cp36_postreceipt.add_arguments(c)
     p = sub.add_parser('reabrir', help='reporte sellado, sin productores')
     p.add_argument('--root', type=Path, required=True); p.add_argument('--report-raw-sha256', required=True)
     p.add_argument('--texto', action='store_true')
@@ -468,6 +531,38 @@ def main(argv=None):
     lock = None; monitor = None; root = None
     try:
         need(os.geteuid() != 0, 'ROOT_FORBIDDEN')
+        if args.mode == 'conciliar-retenido':
+            return cp36_postreceipt.execute(args)
+        if args.mode == 'reabrir-sucesor':
+            from ardrec.coordination.cp36_successor_view import open_projection, SuccessorMonitor
+            root=args.root; lock=session_lock(root.parent)
+            view, gate, native, roles, projection = open_projection(root, args.genesis_raw_sha256, args.native_head_sha256,
+                                                                   args.resources_root, args.resources_raw_sha256)
+            if args.texto:
+                print(canonical({'native':native,'successor':projection,'host_inventory':observe(roles),
+                                 'host_inventory_scope':'LOCAL_READ_ONLY_NOT_ISOLATION_PROOF'}).decode('ascii')); return 0
+            monitor=SuccessorMonitor(root,view,gate,native,roles,projection)
+            from ardrec.coordination.r36_readonly_dashboard import run_tui
+            try: run_tui({},prepared_report=view,retained_monitor=monitor)
+            finally: monitor.close()
+            return 0
+        if args.mode == 'reabrir-almacen':
+            from ardrec.coordination.cp36_genesis_readback import readback, topology_roles, GenesisMonitor
+            root=args.root; lock=session_lock(root.parent)
+            view, gate, report=readback(root,args.genesis_raw_sha256,args.native_head_sha256)
+            if args.texto:
+                print(canonical(report).decode('ascii')); return 0
+            monitor=GenesisMonitor(root,view,gate,report,topology_roles(report,gate))
+            from ardrec.coordination.r36_readonly_dashboard import run_tui
+            try: run_tui({},prepared_report=view,retained_monitor=monitor)
+            finally: monitor.close()
+            return 0
+        if args.mode == 'materializar-almacen':
+            root, pin, result = materialize_prepared_store(BASE / 'lab-dev', Sources())
+            print('GENESIS_ROOT=' + str(root))
+            print('GENESIS_REPORT_SHA256=' + pin)
+            print(canonical(result).decode('ascii'))
+            return 0
         if args.mode == 'reabrir':
             root = args.root; view, result = reopen(root, args.report_raw_sha256)
             if args.texto:

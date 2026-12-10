@@ -165,6 +165,16 @@ jobs:
           PYCIID05CVIEW
       - name: CII R36 seguimiento retenido / Retained monitoring (MODEL)
         run: PYTHONPATH=src:lab/tests python3 -B -m unittest -v test_cii_r36_retained_monitor test_cii_cp36_session
+      - name: CII DEV prepared native genesis / Génesis nativo preparado
+        run: PYTHONPATH=src:lab/tests python3 -B -m unittest -v test_cii_prepared_genesis
+      - name: CII DEV resource lifecycle and native readback (MODEL)
+        run: PYTHONPATH=src:lab/tests python3 -B -m unittest -v test_cii_cp36_runtime_components
+      - name: CII DEV scope issuer C7/C12 (MODEL, encrypted keys)
+        run: PYTHONPATH=src:lab/tests python3 -B -m unittest -v test_cii_cp36_scope_issuer
+      - name: CII DEV retained postreceipt handoff (MODEL)
+        run: PYTHONPATH=src:lab/tests:tests/unit python3 -B -m unittest -v test_cii_cp36_postreceipt
+      - name: CII DEV successor offline view (MODEL)
+        run: PYTHONPATH=src:lab/tests python3 -B -m unittest -v test_cii_cp36_successor_view
       - name: CII D05-C2 candidato nativo A1-A2 / Native A1-A2 candidate
         run: |
           PYTHONPATH=src:lab/tests python3 -B - <<'PYCIID05C2'

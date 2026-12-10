@@ -1,0 +1,7 @@
+# Proyección de recursos sucesores DEV / DEV successor resource view
+
+ES: `ardrec observabilidad --cp36-sesion reabrir-sucesor` recibe las rutas y huellas SHA-256 crudas del génesis, HEAD y expediente R03. No incorpora los archivos privados al repositorio. Valida la genealogía del expediente R03, los cuatro contratos XML retenidos y su separación de las identidades CP36. Reabre el mismo HEAD con el lector nativo y proyecta la asociación documental SSH → FTP → SMB en R36.2. `--texto` produce la misma proyección y un muestreo local de libvirt de solo lectura.
+
+El resultado no acredita el estado actual de los discos, la contención de una VM, una nueva configuración nativa, autoridad operacional ni una observación. Las identidades de caso del génesis permanecen intactas. La vinculación operacional sigue PENDING. A5=0, A6=ND, Rf=ND, A9=NOT_PUBLISHED, P8=NO-GO. El lector no inicia dominios, modifica filtros ni abre redes. La etiqueta de R36.2 conserva su diseño original; el panel identifica explícitamente al sucesor offline.
+
+EN: The command accepts independently retained raw pins and private paths; no private receipts are committed. It joins offline successor resource identities to the retained native case view for presentation only. It uses the original R36.2 monitor and read-only inventory. No VM start, network mutation, native rebind, dispatch, risk publication or physical containment accreditation is performed. Unit tests use synthetic records, not a physical laboratory.
