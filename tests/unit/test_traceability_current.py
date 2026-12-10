@@ -375,11 +375,37 @@ class CurrentTraceabilityTests(unittest.TestCase):
         self.inventory = original
 
     def test_cii_predecessor_cannot_be_rewritten(self):
+        from unittest.mock import patch
+
         for path, (previous, current) in checker.CII_SOURCE_SUCCESSORS.items():
             with self.subTest(path=path):
-                self.assertEqual(checker.cii_successor_digest(path, previous), current)
-                with self.assertRaisesRegex(ValueError, 'Huella predecesora CII'):
-                    checker.cii_successor_digest(path, current)
+                expected = current
+                if path == 'src/ardrec/persistence/__init__.py':
+                    # Preserve the historical CII -> CP36 -> 0087-A chain.
+                    self.assertEqual(
+                        previous,
+                        'e415f34d29e1f19a3e5c74fdf307e11da490d65164963b65be90cf71f3a768a8',
+                    )
+                    self.assertEqual(
+                        current,
+                        '3bdbf411dcbc59cafc4f96093cfd3bb3a1c0385d2489f741d42e6cdbd58d4ac2',
+                    )
+                    expected = 'cfdf58aee585e8732d9fd6b0af442ade019d856d15b0e50bc61e73152f9cac10'
+                    with patch.dict(
+                        checker.CII_SOURCE_SUCCESSORS,
+                        {path: (previous, '0' * 64)},
+                    ):
+                        with self.assertRaisesRegex(
+                            ValueError, 'Huella CP36 de persistencia alterada'
+                        ):
+                            checker.cii_successor_digest(path, previous)
+
+                self.assertEqual(
+                    checker.cii_successor_digest(path, previous), expected
+                )
+                for invalid in {current, expected}:
+                    with self.assertRaisesRegex(ValueError, 'Huella predecesora CII'):
+                        checker.cii_successor_digest(path, invalid)
 
     def test_cii_new_source_pin_mismatch_rejected(self):
         from unittest.mock import patch
