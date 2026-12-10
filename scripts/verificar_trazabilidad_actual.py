@@ -496,6 +496,12 @@ def verify_cp36_session(root):
             # 0087-B: native readback route; preserve the reviewed 0087-A predecessor.
             require(expected == 'dbe29236d1ca1e5cb76c831e094a50c94d1b12bb7f69e27dd921f854425d14ac', 'Huella genesis CP36 alterada')
             expected = '2a90935e696015418d9048ffde3125dba2dec2dce4c647452a6706cdcc25b117'
+            # 0087-D: retained receipt route, not dispatch.
+            require(expected == '2a90935e696015418d9048ffde3125dba2dec2dce4c647452a6706cdcc25b117', 'Huella readback CP36 alterada')
+            expected = 'edaf8dec1a994eac28b7eb3c00a2c927bfc75f2d2a3a3159b2a47977475dbd40'
+            # Successor resource presentation only; native case identity unchanged.
+            require(expected == 'edaf8dec1a994eac28b7eb3c00a2c927bfc75f2d2a3a3159b2a47977475dbd40', 'Huella conciliacion CP36 alterada')
+            expected = 'a73dabce770e1eb2d048c2a69f5cdb233259301cdf85a0222dd2f6c43ae05b2d'
         require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected,
                 'Fuente sesion CP36 alterada: ' + path)
     tree = ast.parse(relative(root, 'lab/tests/test_cii_cp36_session.py').read_bytes())
@@ -557,6 +563,38 @@ def verify_cp36_issuer(root):
     require(len(classes) == 1, 'Clase emisor CP36 alterada')
     actual = tuple(sorted(n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')))
     require(actual == CP36_ISSUER_METHODS, 'Inventario emisor CP36 alterado')
+    return len(actual)
+
+
+# 0087-D: retained postreceipt, no physical admission.
+CP36_POSTRECEIPT_SHA256 = {'src/ardrec/coordination/cp36_postreceipt.py': '73342f9dfa8824add77edb4b7afc456648b934cde0d5948d8281bf20971f79a1', 'lab/tests/test_cii_cp36_postreceipt.py': 'a71372e172d5789e168c2c86ab58383fcdb87d035fac5d1b54d64c6d3c47ff29', 'docs/development/cp36-postreceipt.md': 'f0df650fd0933a6bd21a1dd073c53fda983c18bd2f7193280d9a8b1baf860149'}
+CP36_POSTRECEIPT_METHODS = {'AgendaTests': ('test_cli_route', 'test_duplicate_refused_even_no_start', 'test_empty', 'test_future_generation_refused', 'test_out_of_order_refused', 'test_pending_overlap_refused', 'test_plan_rejects_path_override', 'test_promotion_refused', 'test_sequential_native_agenda', 'test_tamper_refused'), 'CoordinatorTests': ('test_complete_reopen_never_calls_writer', 'test_native_failure_propagates_without_retry', 'test_one_native_writer', 'test_partial_never_retry_or_reopen', 'test_symlink_destination_refused'), 'NativeIntegrationTests': ('test_direct_publish_and_reopen', 'test_no_start_consumes_agenda_slot_not_execution', 'test_reconciled_publish_and_reopen', 'test_wrong_protocol_never_publishes'), 'HandoffModelTests': ('test_handoff_binds_native_publication', 'test_tampered_lineage_rejected_after_writer', 'test_wrong_native_successor_rejected', 'test_wrong_review_blocks_writer')}
+
+
+def verify_cp36_postreceipt(root):
+    import ast
+    for path, expected in CP36_POSTRECEIPT_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected, 'Fuente postreceipt CP36 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_cp36_postreceipt.py').read_bytes())
+    actual = {c.name: tuple(sorted(n.name for n in c.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')))
+              for c in tree.body if isinstance(c, ast.ClassDef)}
+    require(actual == CP36_POSTRECEIPT_METHODS, 'Inventario postreceipt CP36 alterado')
+    return sum(map(len, actual.values()))
+
+
+# Offline successor presentation, not native rebinding.
+CP36_SUCCESSOR_VIEW_SHA256 = {'src/ardrec/coordination/cp36_successor_view.py': '2c1dac23d6dc0a1e436087338f68e13044eb6b8551c1e4c540d05e0951f81386', 'lab/tests/test_cii_cp36_successor_view.py': '5b604d70f6d89cdc2dd47bba240c4cef8fa2f9119fdd04a519e9c6c91efdb55c', 'docs/development/cp36-successor-view.md': 'a9b9655d4ef3b79a65c003e54e131ea795e3bea007212e39a15cb5ebf84c27d4'}
+CP36_SUCCESSOR_VIEW_METHODS = ('test_cli_route', 'test_cross_case', 'test_monitor_reads_successor_not_historical', 'test_native_promotion_refused', 'test_nic_rejected_even_with_new_pin', 'test_old_uuid', 'test_projection_is_not_authority', 'test_report_boundary', 'test_report_pin', 'test_xml_drift')
+
+def verify_cp36_successor_view(root):
+    import ast
+    for path, expected in CP36_SUCCESSOR_VIEW_SHA256.items():
+        require(hashlib.sha256(relative(root, path).read_bytes()).hexdigest() == expected, 'Fuente sucesor CP36 alterada: ' + path)
+    tree = ast.parse(relative(root, 'lab/tests/test_cii_cp36_successor_view.py').read_bytes())
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'SuccessorViewTests']
+    require(len(classes) == 1, 'Clase sucesor CP36 alterada')
+    actual = tuple(sorted(n.name for n in classes[0].body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')))
+    require(actual == CP36_SUCCESSOR_VIEW_METHODS, 'Inventario sucesor CP36 alterado')
     return len(actual)
 
 
@@ -1418,6 +1456,8 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
     prepared_genesis_count = verify_prepared_genesis(root)
     cp36_runtime_count = verify_cp36_runtime(root)
     cp36_issuer_count = verify_cp36_issuer(root)
+    cp36_postreceipt_count = verify_cp36_postreceipt(root)
+    cp36_successor_view_count = verify_cp36_successor_view(root)
     d05c2_count = verify_d05c2(root)
     d05c4_count = verify_d05c4(root)
     d05c5_count = verify_d05c5(root)
@@ -1528,6 +1568,8 @@ def validate(root=ROOT, registry=None, evidence=None, *, discovered=None, check_
             'prepared_genesis_model_methods':prepared_genesis_count,
             'cp36_runtime_model_methods':cp36_runtime_count,
             'cp36_scope_issuer_model_methods':cp36_issuer_count,
+            'cp36_postreceipt_model_methods':cp36_postreceipt_count,
+            'cp36_successor_view_model_methods':cp36_successor_view_count,
             'd05c2_successor_preview_methods':d05c2_count,
             'd05c4_review_binding_methods':d05c4_count,
             'd05c5_typed_successor_methods':d05c5_count,

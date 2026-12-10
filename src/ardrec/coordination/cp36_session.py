@@ -516,6 +516,13 @@ def main(argv=None):
     n = sub.add_parser('reabrir-almacen', help='reapertura del HEAD nativo existente, sin despacho')
     n.add_argument('--root', type=Path, required=True); n.add_argument('--genesis-raw-sha256', required=True)
     n.add_argument('--native-head-sha256', required=True); n.add_argument('--texto', action='store_true')
+    q = sub.add_parser('reabrir-sucesor', help='R36.2: recursos sucesores offline y genesis nativo, sin despacho')
+    q.add_argument('--root', type=Path, required=True); q.add_argument('--genesis-raw-sha256', required=True)
+    q.add_argument('--native-head-sha256', required=True); q.add_argument('--resources-root', type=Path, required=True)
+    q.add_argument('--resources-raw-sha256', required=True); q.add_argument('--texto', action='store_true')
+    from ardrec.coordination import cp36_postreceipt
+    c = sub.add_parser('conciliar-retenido', help='incorporacion estructural de recibo existente; sin despacho')
+    cp36_postreceipt.add_arguments(c)
     p = sub.add_parser('reabrir', help='reporte sellado, sin productores')
     p.add_argument('--root', type=Path, required=True); p.add_argument('--report-raw-sha256', required=True)
     p.add_argument('--texto', action='store_true')
@@ -524,6 +531,21 @@ def main(argv=None):
     lock = None; monitor = None; root = None
     try:
         need(os.geteuid() != 0, 'ROOT_FORBIDDEN')
+        if args.mode == 'conciliar-retenido':
+            return cp36_postreceipt.execute(args)
+        if args.mode == 'reabrir-sucesor':
+            from ardrec.coordination.cp36_successor_view import open_projection, SuccessorMonitor
+            root=args.root; lock=session_lock(root.parent)
+            view, gate, native, roles, projection = open_projection(root, args.genesis_raw_sha256, args.native_head_sha256,
+                                                                   args.resources_root, args.resources_raw_sha256)
+            if args.texto:
+                print(canonical({'native':native,'successor':projection,'host_inventory':observe(roles),
+                                 'host_inventory_scope':'LOCAL_READ_ONLY_NOT_ISOLATION_PROOF'}).decode('ascii')); return 0
+            monitor=SuccessorMonitor(root,view,gate,native,roles,projection)
+            from ardrec.coordination.r36_readonly_dashboard import run_tui
+            try: run_tui({},prepared_report=view,retained_monitor=monitor)
+            finally: monitor.close()
+            return 0
         if args.mode == 'reabrir-almacen':
             from ardrec.coordination.cp36_genesis_readback import readback, topology_roles, GenesisMonitor
             root=args.root; lock=session_lock(root.parent)
